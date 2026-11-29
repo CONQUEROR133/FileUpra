@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { createApi } from '../server/api.js'
+import { daysInMonth, today } from '../src/model.js'
+
+test('GitHub Pages читает и сохраняет данные через Serve только для разрешённой учётной записи', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'fileupra-'))
+  const access = { origin: 'https://example.github.io', login: 'owner@example.com' }
+  const api = createApi({ FILEUPRA_DATA_DIR: directory })
+  const server = createServer((req, res) => {
+    void api.handle(req, res, () => res.writeHead(404).end(), access)
+  })
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve))
+    api.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+
+  const base = `http://127.0.0.1:${server.address().port}`
+  const login = { 'Tailscale-User-Login': access.login }
+  const headers = { ...login, Origin: access.origin }
+
+  for (const unauthorized of [{}, { 'Tailscale-User-Login': 'guest@example.com' }]) {
+    const result = await fetch(`${base}/api/payroll`, { headers: unauthorized })
+    assert.equal(result.status, 403)
+    await result.json()
+  }
+  const wrongOrigin = await fetch(`${base}/api/goals`, { headers: { ...login, Origin: 'https://other.example.com' } })
+  assert.equal(wrongOrigin.status, 403)
+  assert.equal(wrongOrigin.headers.get('access-control-allow-origin'), null)
+  await wrongOrigin.json()
+
+  const preflight = await fetch(`${base}/api/schedule`, {
+    method: 'OPTIONS',
+    headers: { ...headers, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'content-type' },
+  })
+  assert.equal(preflight.status, 204)
+  assert.equal(preflight.headers.get('access-control-allow-origin'), access.origin)
+  assert.match(preflight.headers.get('access-control-allow-methods'), /\bPUT\b/)
+
+  const date = today()
+  const month = date.slice(0, 7)
+  const contentHeaders = { ...headers, 'Content-Type': 'application/json' }
+  const row = Array(48).fill('')
+  row[0] = 'Магазин'
+  row[1] = 'Тестовый Продавец'
+  row[2] = 'Продавец'
+  row[5] = '100'
+  row[6] = '70'
+  const total = [...row]
+  total[0] = 'Итого'
+  total[1] = total[2] = ''
+  const text = [row, total].map(columns => columns.join('\t')).join('\n')
+  const report = await fetch(`${base}/api/report`, {
+    method: 'PUT', headers: contentHeaders, body: JSON.stringify({ date, text }),
+  })
+  assert.equal(report.status, 200)
+  assert.equal((await report.json()).employeeCount, 1)
+
+  const rows = [{ name: row[1], days: Array(daysInMonth(month)).fill('') }]
+  const schedule = await fetch(`${base}/api/schedule`, {
+    method: 'PUT', headers: contentHeaders, body: JSON.stringify({ month, revision: 0, rows }),
+  })
+  assert.equal(schedule.status, 200)
+  assert.equal((await schedule.json()).revision, 1)
+
+  for (const path of ['goals', 'manage', 'payroll']) {
+    const result = await fetch(`${base}/api/${path}`, { headers })
+    assert.equal(result.status, 200, path)
+    assert.equal((await result.json()).reportDate, date, path)
+  }
+})

@@ -82,19 +82,24 @@ export function createApi(env) {
     response.end(JSON.stringify(body))
   }
 
-  async function handle(request, response, next) {
+  async function handle(request, response, next, remoteAccess = null) {
     const url = new URL(request.url, 'http://localhost')
     if (!url.pathname.startsWith('/api/')) return next()
 
     const origin = request.headers.origin
     try {
       if (origin) {
-        const sameSite = URL.parse(origin)?.host === request.headers.host
-        if (!sameSite && origin !== env.FILEUPRA_WEB_ORIGIN) {
+        const allowed = remoteAccess
+          ? origin === remoteAccess.origin
+          : URL.parse(origin)?.host === request.headers.host
+        if (!allowed) {
           throw new RequestError(403, 'Этот адрес не подключён к серверу УПРА.')
         }
         response.setHeader('Access-Control-Allow-Origin', origin)
         response.setHeader('Vary', 'Origin')
+      }
+      if (remoteAccess && request.headers['tailscale-user-login'] !== remoteAccess.login) {
+        throw new RequestError(403, 'Подключитесь к Tailscale с учётной записью, которой открыт доступ к УПРА.')
       }
       if (request.method === 'OPTIONS') {
         response.writeHead(204, {

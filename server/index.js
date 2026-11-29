@@ -6,6 +6,20 @@ import { createApi } from './api.js'
 const directory = resolve('dist')
 if (!existsSync(join(directory, 'index.html'))) throw new Error('Сначала выполните pnpm build.')
 
+const localPort = Number(process.env.PORT || 8080)
+const remotePort = Number(process.env.FILEUPRA_REMOTE_PORT || 0)
+let remoteAccess
+if (process.env.FILEUPRA_REMOTE_PORT) {
+  const origin = process.env.FILEUPRA_WEB_ORIGIN?.trim()
+  const login = process.env.FILEUPRA_TAILSCALE_USER?.trim()
+  const address = URL.parse(origin ?? '')
+  if (!Number.isInteger(remotePort) || remotePort < 1024 || remotePort > 65535 || remotePort === localPort
+    || address?.protocol !== 'https:' || address.origin !== origin || !login) {
+    throw new Error('Для Tailscale задайте отдельный FILEUPRA_REMOTE_PORT, HTTPS FILEUPRA_WEB_ORIGIN и FILEUPRA_TAILSCALE_USER.')
+  }
+  remoteAccess = { origin, login }
+}
+
 const types = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
@@ -39,8 +53,23 @@ const server = createServer((request, response) => {
   })
 })
 
-server.once('close', api.close)
-server.listen(Number(process.env.PORT || 8080), process.env.HOST || '127.0.0.1', () => {
+let openServers = remoteAccess ? 2 : 1
+function closeApi() {
+  if (--openServers === 0) api.close()
+}
+
+server.once('close', closeApi)
+server.listen(localPort, process.env.HOST || '127.0.0.1', () => {
   const { address, port } = server.address()
   console.log(`УПРА: http://${address}:${port}`)
 })
+
+if (remoteAccess) {
+  const remoteServer = createServer((request, response) => {
+    void api.handle(request, response, () => response.writeHead(404).end(), remoteAccess)
+  })
+  remoteServer.once('close', closeApi)
+  remoteServer.listen(remotePort, '127.0.0.1', () => {
+    console.log(`API для Tailscale Serve: http://127.0.0.1:${remotePort}/api/`)
+  })
+}

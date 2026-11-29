@@ -25,6 +25,18 @@ jobs:
           runtime: node@24
           install: false
       - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Check the HTTPS API address
+        run: |
+          node --input-type=module <<'NODE'
+          const api = URL.parse(process.env.VITE_API_URL?.trim() ?? '')
+          if (api?.protocol !== 'https:' || api.username || api.password || api.search || api.hash) {
+            console.error('Set the VITE_API_URL repository variable to the HTTPS address of the Tailscale Serve API.')
+            process.exit(1)
+          }
+          NODE
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
       - run: pnpm build
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}

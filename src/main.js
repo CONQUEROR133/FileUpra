@@ -4,7 +4,8 @@ import { renderPayroll } from './payroll-view.js'
 import { renderSchedule } from './schedule.js'
 import { escapeHtml } from './view-utils.js'
 
-const apiBase = `${(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')}/api`
+const remoteApi = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
+const apiBase = `${remoteApi}/api`
 const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0, maximumFractionDigits: 0 })
 const detailCurrency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
 const fullDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' })
@@ -16,7 +17,9 @@ function dateLabel(date, format = shortDate) {
 }
 
 async function api(path, { method = 'GET', data, signal } = {}) {
-  const unavailable = 'Сервер УПРА недоступен. Проверьте подключение и повторите попытку.'
+  const unavailable = remoteApi
+    ? 'Сервер УПРА недоступен. Проверьте, что Tailscale подключён. Если браузер запрашивает доступ к локальной сети, разрешите его для этой страницы.'
+    : 'Сервер УПРА недоступен. Проверьте подключение и повторите попытку.'
   let response
   try {
     response = await fetch(`${apiBase}${path}`, {
