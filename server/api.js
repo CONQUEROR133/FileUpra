@@ -1,0 +1,171 @@
+import { mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
+import { calculatePayroll, payrollSettings } from '../src/payroll.js'
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+function scheduleRows(rows, month) {
+  if (!Array.isArray(rows)) throw new Error('График должен содержать список сотрудников.')
+
+  const length = daysInMonth(month)
+  const keys = new Set()
+  return rows.map(row => {
+    if (typeof row?.name !== 'string' || !cleanText(row.name) || !Array.isArray(row.days) || row.days.length !== length) {
+      throw new Error('Укажите имя сотрудника и график за выбранный месяц.')
+    }
+
+    const name = cleanText(row.name)
+    const key = employeeKey(name)
+    if (keys.has(key)) throw new Error(`Сотрудник «${name}» уже есть в графике.`)
+    keys.add(key)
+    return { name, key, days: row.days.map(parseShift) }
+  })
+}
+
+async function readBody(request) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > 1024 * 1024) throw new RequestError(413, 'Данные слишком большие. Укажите один месяц или один отчёт магазина.')
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw new RequestError(400, 'Не удалось прочитать данные запроса.')
+  }
+}
+
+export function createApi(env) {
+  const directory = resolve(env.FILEUPRA_DATA_DIR || '.data')
+  mkdirSync(directory, { recursive: true })
+  const db = new DatabaseSync(join(directory, 'fileupra.sqlite'))
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 3000;
+    CREATE TABLE IF NOT EXISTS report (date TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS schedule (month TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL);
+  `)
+
+  const findReport = db.prepare('SELECT * FROM report WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 1')
+  const findSchedule = db.prepare('SELECT * FROM schedule WHERE month = ?')
+  const writeReport = db.prepare(`
+    INSERT INTO report (date, payload, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(date) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+  `)
+  const writeSchedule = db.prepare(`
+    INSERT INTO schedule (month, payload, revision) VALUES (?, ?, 1)
+    ON CONFLICT(month) DO UPDATE SET payload = excluded.payload, revision = schedule.revision + 1
+    WHERE schedule.revision = ?
+  `)
+
+  function getSchedule(month) {
+    const record = findSchedule.get(month)
+    return record ? { rows: JSON.parse(record.payload), revision: record.revision } : { rows: [], revision: 0 }
+  }
+
+  function getReport(month, date) {
+    const row = findReport.get(`${month}-01`, date)
+    return row ? { ...JSON.parse(row.payload), date: row.date, updatedAt: row.updated_at } : null
+  }
+
+  function respond(response, body, status = 200) {
+    response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    response.end(JSON.stringify(body))
+  }
+
+  async function handle(request, response, next) {
+    const url = new URL(request.url, 'http://localhost')
+    if (!url.pathname.startsWith('/api/')) return next()
+
+    const origin = request.headers.origin
+    try {
+      if (origin) {
+        const sameSite = URL.parse(origin)?.host === request.headers.host
+        if (!sameSite && origin !== env.FILEUPRA_WEB_ORIGIN) {
+          throw new RequestError(403, 'Этот адрес не подключён к серверу УПРА.')
+        }
+        response.setHeader('Access-Control-Allow-Origin', origin)
+        response.setHeader('Vary', 'Origin')
+      }
+      if (request.method === 'OPTIONS') {
+        response.writeHead(204, {
+          'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+        })
+        response.end()
+        return
+      }
+
+      const action = `${request.method} ${url.pathname}`
+      if (action === 'GET /api/goals') {
+        const date = url.searchParams.get('date') || today()
+        if (!validDate(date)) throw new RequestError(400, 'Выберите корректную дату.')
+        const month = date.slice(0, 7)
+        const report = getReport(month, date)
+        const schedule = getSchedule(month)
+        respond(response, {
+          date,
+          reportDate: report?.date ?? null,
+          updatedAt: report?.updatedAt ?? null,
+          storeName: report?.store ?? '',
+          ...calculateGoals(report, schedule, date),
+        })
+      } else if (action === 'GET /api/payroll') {
+        const date = today()
+        const month = date.slice(0, 7)
+        const report = getReport(month, date)
+        respond(response, {
+          reportDate: report?.date ?? null,
+          settings: payrollSettings,
+          ...calculatePayroll(report, getSchedule(month), date),
+        })
+      } else if (action === 'GET /api/manage') {
+        const month = url.searchParams.get('month') || today().slice(0, 7)
+        if (!validMonth(month)) throw new RequestError(400, 'Выберите корректный месяц.')
+        const report = getReport(month, `${month}-${daysInMonth(month)}`)
+        respond(response, {
+          schedule: getSchedule(month),
+          reportDate: report?.date ?? null,
+          roster: report?.employees.map(({ key, name }) => ({ key, name })) ?? [],
+        })
+      } else if (action === 'PUT /api/report') {
+        const body = await readBody(request)
+        if (!validDate(body?.date) || typeof body?.text !== 'string') {
+          throw new RequestError(400, 'Укажите дату и вставьте показатели из программы.')
+        }
+        let report
+        try { report = parseReport(body.text) } catch (error) { throw new RequestError(400, error.message) }
+        writeReport.run(body.date, JSON.stringify(report), new Date().toISOString())
+        respond(response, { date: body.date, employeeCount: report.employees.filter(employee => !employee.manager).length })
+      } else if (action === 'PUT /api/schedule') {
+        const body = await readBody(request)
+        if (!validMonth(body?.month) || !Number.isInteger(body?.revision) || body.revision < 0) {
+          throw new RequestError(400, 'Выберите месяц и загрузите его график.')
+        }
+        let rows
+        try { rows = scheduleRows(body.rows, body.month) } catch (error) { throw new RequestError(400, error.message) }
+        const existing = getSchedule(body.month)
+        if (existing.revision !== body.revision || !writeSchedule.run(body.month, JSON.stringify(rows), body.revision).changes) {
+          throw new RequestError(409, 'График уже обновлён в другом окне. Откройте месяц заново перед сохранением.')
+        }
+        respond(response, { revision: body.revision + 1, rows })
+      } else {
+        throw new RequestError(404, 'Такой раздел сервера не найден.')
+      }
+    } catch (error) {
+      if (!(error instanceof RequestError)) console.error(error)
+      respond(response, { error: error instanceof RequestError ? error.message : 'Не удалось обработать запрос. Повторите попытку.' }, error.status || 500)
+    }
+  }
+
+  return { handle, close: () => db.close() }
+}

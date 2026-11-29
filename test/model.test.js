@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { calculateGoals, daysInMonth, employeeKey, parseReport, parseShift, validDate } from '../src/model.js'
+
+function clipboardRow(store, name, role, amounts) {
+  const columns = Array(48).fill('')
+  columns[0] = store
+  columns[1] = name
+  columns[2] = role
+  columns[3] = '176'
+  columns[4] = '0,80'
+  columns[5] = amounts[0]
+  columns[6] = amounts[1]
+  columns[9] = '1 111,11'
+  columns[10] = '999,99'
+  columns[13] = amounts[2]
+  columns[14] = amounts[3]
+  columns[17] = amounts[4]
+  columns[18] = amounts[5]
+  columns[47] = '9999'
+  return columns.join('\t')
+}
+
+const sellerName = 'Тестов Алёна Ивановна'
+const seller = clipboardRow('Магазин А', sellerName, 'Старший продавец', [
+  '1 200,00', '1\u00a0360', '200,03', '139,14', '100', '99',
+])
+const supervisor = clipboardRow('Магазин А', 'Тестов Иван Сергеевич', 'Управляющий', [0, 0, 0, 0, 0, 0])
+const totals = clipboardRow('Итого', '', '', [2000, 1500, 400, 300, 220, 200])
+
+function scheduleFor(month, entries) {
+  const days = Array(daysInMonth(month)).fill('')
+  for (const [day, value] of entries) days[day - 1] = parseShift(value)
+  return { rows: [{ key: employeeKey(sellerName), days }] }
+}
+
+test('разбирает строки программы без заголовков и сохраняет отдельное Итого', () => {
+  const report = parseReport(`${supervisor}\r\n${seller}\r\n${totals}\r\n`)
+
+  assert.equal(report.store, 'Магазин А')
+  assert.equal(report.employees.length, 2)
+  assert.equal(report.employees[0].manager, true)
+  assert.deepEqual(report.employees[1].metrics, {
+    turnover: { plan: 1200, fact: 1360 },
+    accessories: { plan: 200.03, fact: 139.14 },
+    services: { plan: 100, fact: 99 },
+  })
+  assert.deepEqual(report.totals, {
+    turnover: { plan: 2000, fact: 1500 },
+    accessories: { plan: 400, fact: 300 },
+    services: { plan: 220, fact: 200 },
+  })
+  assert.equal(parseReport(seller).totals, null)
+})
+
+test('разбирает отчёт целиком с заголовками, несколькими продавцами и сдвинутым Итого', () => {
+  const header = ['Магазин', 'Продавец', 'Категория должности', 'Часы план', 'Коэфф.плана', 'Общий план']
+  const subheader = ['Персональный   план', 'Факт   продаж', 'Выполнение']
+  const secondSeller = clipboardRow('Магазин А', 'Тестов Павел Иванович', 'Продавец', [800, 600, 200, 160, 120, 101]).split('\t')
+  secondSeller[9] = '########'
+  const alignedTotal = totals.split('\t')
+  alignedTotal[3] = '744'
+  alignedTotal[4] = '\u00a0'
+  alignedTotal[9] = '########'
+  const compactTotal = [alignedTotal[0], ...alignedTotal.slice(3)]
+  const people = [supervisor.split('\t'), seller.split('\t'), secondSeller]
+  const blank = Array(48).fill('\u00a0')
+  const markdown = [header, header.map(() => '---'), subheader, ...people, blank, compactTotal]
+    .map(row => `| ${row.join(' | ')} |`).join('\n')
+  const spreadsheet = [header, Array(5).fill('').concat(subheader), ...people, blank, alignedTotal]
+    .map(row => row.join('\t')).join('\r\n')
+  const compactSpreadsheet = [...people, compactTotal].map(row => row.join('\t')).join('\r\n')
+
+  for (const clipboard of [markdown, spreadsheet, compactSpreadsheet]) {
+    const report = parseReport(clipboard)
+    assert.equal(report.employees.filter(employee => !employee.manager).length, 2)
+    assert.deepEqual(report.totals, {
+      turnover: { plan: 2000, fact: 1500 },
+      accessories: { plan: 400, fact: 300 },
+      services: { plan: 220, fact: 200 },
+    })
+    assert.deepEqual(report.employees[2].metrics.services, { plan: 120, fact: 101 })
+  }
+})
+
+test('разбирает числа с минусом и нулевые факты из пустых ячеек', () => {
+  const report = parseReport(clipboardRow('Магазин А', sellerName, 'Продавец', [
+    '3\u202f500,50 ₽', '−50,01', '200', '', '100', '0 руб.',
+  ]))
+
+  assert.deepEqual(report.employees[0].metrics, {
+    turnover: { plan: 3500.5, fact: -50.01 },
+    accessories: { plan: 200, fact: 0 },
+    services: { plan: 100, fact: 0 },
+  })
+})
+
+test('останавливает сохранение обрезанной, дублированной или ошибочной строки', () => {
+  assert.throws(() => parseReport(seller.split('\t').slice(0, 18).join('\t')), /Строка 1.*целиком/)
+  assert.throws(() => parseReport(`${seller}\n${seller.replace('Алёна', 'АЛЕНА')}`), /встречается дважды/)
+  assert.throws(() => parseReport(clipboardRow('Магазин А', sellerName, 'Продавец', [
+    'не число', 40, 200, 180, 100, 98,
+  ])), /Строка 1, столбец 6/)
+})
+
+test('цели сотрудника учитывают сегодняшнюю смену и числовой ноль без округления', () => {
+  const report = parseReport(`${supervisor}\n${seller}`)
+  const schedule = scheduleFor('2026-11', [[2, 8], [28, 10], [29, '0,0'], [30, '8,5']])
+  const result = calculateGoals(report, schedule, '2026-11-29')
+
+  assert.equal(result.employees.length, 1)
+  const goal = result.employees[0]
+  assert.equal(goal.status, 'ready')
+  assert.equal(goal.shiftToday, true)
+  assert.equal(goal.remaining, 2)
+  assert.equal(goal.values.turnover, -80)
+  assert.equal(goal.values.turnover120, 40)
+  assert.ok(Math.abs(goal.values.accessories - 30.445) < 1e-10)
+  assert.equal(goal.values.services, 0.5)
+  assert.equal(result.store, null)
+})
+
+test('различает отсутствие графика и отсутствие оставшихся смен', () => {
+  const report = parseReport(seller)
+  const absent = calculateGoals(report, null, '2026-11-29').employees[0]
+  const off = scheduleFor('2026-11', [[28, 10], [29, 'О'], [30, 'Б']])
+  const noShifts = calculateGoals(report, off, '2026-11-29').employees[0]
+
+  assert.deepEqual(absent, { name: sellerName, shiftToday: null, remaining: null, status: 'missing-schedule', values: null })
+  assert.deepEqual(noShifts, { name: sellerName, shiftToday: false, remaining: 0, status: 'no-shifts', values: null })
+  assert.equal(parseShift('!'), '!')
+})
+
+test('сохранённый график определяет состав целей и после полного сброса', () => {
+  const secondSeller = clipboardRow('Магазин А', 'Тестов Павел Иванович', 'Продавец', [800, 600, 200, 160, 120, 101])
+  const report = parseReport(`${seller}\n${secondSeller}\n${totals}`)
+  const schedule = scheduleFor('2026-11', [[29, 8]])
+
+  const beforeSave = calculateGoals(report, { rows: [], revision: 0 }, '2026-11-29')
+  assert.deepEqual(beforeSave.employees.map(row => row.status), ['missing-schedule', 'missing-schedule'])
+
+  const afterRemoval = calculateGoals(report, { ...schedule, revision: 2 }, '2026-11-29')
+  assert.deepEqual(afterRemoval.employees.map(row => row.name), [sellerName])
+
+  const afterReset = calculateGoals(report, { rows: [], revision: 3 }, '2026-11-29')
+  assert.deepEqual(afterReset.employees, [])
+  assert.deepEqual(afterReset.store, afterRemoval.store)
+})
+
+test('цели магазина делят отдельную строку Итого на календарные дни', () => {
+  const report = parseReport(`${seller}\n${totals}`)
+  const result = calculateGoals(report, null, '2026-11-29')
+  assert.deepEqual(result.store, {
+    remainingDays: 2,
+    values: { turnover: 250, accessories: 50, services: 10, turnover120: 450 },
+  })
+})
+
+test('сохраняет результат формул Excel на первое число и при переходе месяцев', () => {
+  const report = parseReport(`${seller}\n${totals}`)
+  const schedule = scheduleFor('2026-02', [[1, 9], [7, 9]])
+  const first = calculateGoals(report, schedule, '2026-02-01')
+
+  assert.equal(first.dayOne, true)
+  assert.deepEqual(first.employees[0], { name: sellerName, shiftToday: true, remaining: null, status: 'day-one', values: null })
+  assert.equal(first.store.remainingDays, -3)
+  assert.equal(first.store.values.turnover, 500 / -3)
+
+  const sameLength = calculateGoals(report, null, '2026-08-01')
+  assert.deepEqual(sameLength.store, { remainingDays: 0, values: null })
+  const leapYear = calculateGoals(report, null, '2028-02-29')
+  assert.equal(leapYear.store.remainingDays, 1)
+  assert.equal(validDate('2026-02-29'), false)
+})

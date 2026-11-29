@@ -1,0 +1,280 @@
+import './styles.css'
+import { parseReport, targets, today } from './model.js'
+import { renderPayroll } from './payroll-view.js'
+import { renderSchedule } from './schedule.js'
+import { escapeHtml } from './view-utils.js'
+
+const apiBase = `${(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')}/api`
+const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0, maximumFractionDigits: 0 })
+const detailCurrency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
+const fullDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' })
+const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const mastheadDate = document.querySelector('#masthead-date')
+
+function dateLabel(date, format = shortDate) {
+  return format.format(new Date(`${date}T00:00:00Z`))
+}
+
+async function api(path, { method = 'GET', data, signal } = {}) {
+  const unavailable = 'Сервер УПРА недоступен. Проверьте подключение и повторите попытку.'
+  let response
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      method,
+      headers: data ? { 'Content-Type': 'application/json' } : undefined,
+      body: data ? JSON.stringify(data) : undefined,
+      cache: 'no-store',
+      signal,
+    })
+  } catch {
+    throw new Error(unavailable)
+  }
+
+  if (!response.headers.get('Content-Type')?.includes('application/json')) {
+    throw new Error(unavailable)
+  }
+  const result = await response.json()
+  if (!response.ok) {
+    const error = new Error(result.error || 'Не удалось получить данные.')
+    error.status = response.status
+    throw error
+  }
+  return result
+}
+
+function panelMessage(container, message, kind = '') {
+  container.innerHTML = `<p class="status ${kind ? `status-${kind}` : ''}" role="status">${escapeHtml(message)}</p>`
+}
+
+function emptyState(title, message) {
+  return `<div class="empty-state"><span class="empty-mark" aria-hidden="true">—</span><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(message)}</p></div></div>`
+}
+
+function metricCards(values) {
+  return targets.map(({ key, label, level }) => `
+    <article class="metric">
+      <div class="metric-label">${label}<span class="metric-level">${level}</span></div>
+      <div class="metric-value">${values ? currency.format(values[key]) : '—'}</div>
+    </article>`).join('')
+}
+
+function teamRows(people) {
+  return people.map(employee => {
+    const { name, shiftToday, remaining, status, values } = employee
+    const shift = shiftToday === null ? 'График не заполнен' : shiftToday ? 'В смене' : 'Вне смены'
+    const note = status === 'no-shifts' ? 'Нет смен' : remaining ?? '—'
+    return `<tr>
+      <th scope="row"><span class="person-name">${escapeHtml(name)}</span></th>
+      <td data-label="Статус"><span class="shift-tag ${shiftToday ? 'is-today' : ''}">${shift}</span></td>
+      <td data-label="Осталось смен">${note}</td>
+      ${targets.map(({ key, label, level }) => `<td data-label="${label} ${level}">${values ? currency.format(values[key]) : '—'}</td>`).join('')}
+    </tr>`
+  }).join('')
+}
+
+function renderGoals(container) {
+  container.innerHTML = `
+    <header class="screen-head">
+      <div class="screen-title">
+        <p class="eyebrow">План магазина</p>
+        <h1 id="goals-title">Цели на смену</h1>
+        <p class="lede" data-day-label>${dateLabel(today(), fullDate)}</p>
+      </div>
+      <div class="head-controls">
+        <button class="button button-quiet" type="button" data-refresh>Обновить</button>
+      </div>
+    </header>
+    <p class="status" data-status role="status"></p>
+    <section class="panel" aria-labelledby="store-targets">
+      <header class="panel-head"><h2 id="store-targets">Цели магазина на день</h2><span data-source class="person-meta"></span></header>
+      <div class="metrics-grid" data-metrics>${metricCards(null)}</div>
+    </section>
+    <section class="panel" aria-labelledby="staff-targets">
+      <header class="panel-head">
+        <h2 id="staff-targets">Цели сотрудников</h2>
+        <label class="team-filter"><input type="checkbox" data-on-shift> Только в смене</label>
+      </header>
+      <div data-team>${emptyState('Загрузка целей', 'Получаем показатели магазина.')}</div>
+    </section>`
+
+  const dayLabel = container.querySelector('[data-day-label]')
+  const filter = container.querySelector('[data-on-shift]')
+  const info = container.querySelector('[data-status]')
+  const team = container.querySelector('[data-team]')
+  let requestId = 0
+  let refreshing = false
+  let payload = null
+
+  function drawTeam() {
+    if (!payload) return
+    const employees = filter.checked ? payload.employees.filter(person => person.shiftToday) : payload.employees
+    if (!employees.length) {
+      if (!payload.reportDate) {
+        team.innerHTML = emptyState('Показателей пока нет', 'Когда управляющий сохранит план и факт, здесь появятся цели на смену.')
+      } else if (!payload.employees.length) {
+        team.innerHTML = emptyState('В графике нет продавцов с показателями', 'Добавьте сотрудников из отчёта в график и сохраните его.')
+      } else {
+        team.innerHTML = emptyState('Сегодня нет сотрудников в смене', 'Снимите фильтр, чтобы увидеть всех сотрудников.')
+      }
+      return
+    }
+
+    team.innerHTML = `<div class="table-wrap"><table class="data-table goals-table">
+      <thead><tr><th scope="col">Сотрудник</th><th scope="col">Статус</th><th scope="col">Осталось смен</th>
+      ${targets.map(({ label, level }) => `<th scope="col">${label} <span>${level}</span></th>`).join('')}
+      </tr></thead><tbody>${teamRows(employees)}</tbody>
+    </table></div>`
+  }
+
+  async function refresh(background = false) {
+    if (background && refreshing) return
+    const id = ++requestId
+    refreshing = true
+    if (!background) info.textContent = 'Загружаем цели…'
+    try {
+      const result = await api('/goals', { signal: AbortSignal.timeout(15000) })
+      if (id !== requestId) return
+      payload = result
+      const currentDay = dateLabel(result.date, fullDate)
+      dayLabel.textContent = currentDay
+      mastheadDate.textContent = currentDay
+      container.querySelector('[data-metrics]').innerHTML = metricCards(result.store?.values)
+      container.querySelector('[data-source]').textContent = [result.storeName, result.reportDate && `Показатели от ${dateLabel(result.reportDate)}`].filter(Boolean).join(' · ')
+      info.textContent = result.dayOne
+        ? 'В первый день месяца формула Excel не рассчитывает цели продавцов.'
+        : result.reportDate && !result.store ? 'Во вставке нет строки «Итого». Цели магазина появятся после её загрузки.' : ''
+      drawTeam()
+    } catch (error) {
+      if (id !== requestId) return
+      info.textContent = error.message
+      if (!payload) team.innerHTML = emptyState('Цели недоступны', 'Нажмите «Обновить», чтобы попробовать снова.')
+    } finally {
+      if (id === requestId) refreshing = false
+    }
+  }
+
+  filter.addEventListener('change', drawTeam)
+  container.querySelector('[data-refresh]').addEventListener('click', () => void refresh())
+  setInterval(() => {
+    if (!document.hidden && !container.hidden) void refresh(true)
+  }, 5000)
+
+  return refresh
+}
+
+function renderReport(container, onSave) {
+  container.innerHTML = `
+    <header class="screen-head">
+      <div class="screen-title">
+        <h2 class="section-heading" id="report-section-title">План и факт</h2>
+        <p class="lede">Скопируйте весь отчёт магазина, включая сотрудников и строку «Итого», и вставьте его одним блоком.</p>
+      </div>
+    </header>
+    <div class="report-layout">
+      <section class="panel" aria-labelledby="report-title">
+        <header class="panel-head"><h3 id="report-title">Вставка отчёта магазина</h3></header>
+        <form class="input-panel" data-report>
+          <label class="field"><span>Дата показателей</span><input name="date" type="date" value="${today()}" required></label>
+          <label class="field paste-field"><span>Отчёт из программы</span><textarea name="report" spellcheck="false" placeholder="Вставьте весь отчёт с помощью Ctrl+V" required></textarea></label>
+          <div class="form-actions"><button class="button button-primary" type="submit" disabled>Сохранить показатели</button></div>
+          <div data-feedback aria-live="polite"></div>
+        </form>
+      </section>
+      <section class="panel preview-panel" aria-labelledby="preview-title">
+        <header class="panel-head"><h3 id="preview-title">Проверка вставки</h3><span class="person-meta" data-count></span></header>
+        <div data-preview>${emptyState('Ожидаем показатели', 'После вставки здесь будут план и факт по каждому продавцу.')}</div>
+      </section>
+    </div>`
+
+  const form = container.querySelector('[data-report]')
+  const input = form.elements.report
+  const dateInput = form.elements.date
+  const save = form.querySelector('button[type=submit]')
+  const preview = container.querySelector('[data-preview]')
+  const count = container.querySelector('[data-count]')
+  const feedback = form.querySelector('[data-feedback]')
+  let working = false
+  let valid = false
+
+  function previewReport() {
+    valid = false
+    count.textContent = ''
+    feedback.replaceChildren()
+    if (!input.value.trim()) {
+      preview.innerHTML = emptyState('Ожидаем показатели', 'После вставки здесь будут план и факт по каждому продавцу.')
+    } else {
+      try {
+        const report = parseReport(input.value)
+        const employees = report.employees.filter(employee => !employee.manager)
+        count.textContent = [report.store, `Продавцов: ${employees.length}`].filter(Boolean).join(' · ')
+        const rows = report.totals ? [...employees, { name: 'Итого', metrics: report.totals }] : employees
+        preview.innerHTML = `<div class="table-wrap"><table class="data-table report-table">
+          <thead><tr><th scope="col">Сотрудник</th>${targets.slice(0, 3).map(metric => `<th scope="col">${metric.label}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${targets.slice(0, 3).map(({ key }) => {
+            const values = row.metrics[key]
+            return `<td><span class="fact-plan"><span>План ${detailCurrency.format(values.plan)}</span><strong>Факт ${detailCurrency.format(values.fact)}</strong></span></td>`
+          }).join('')}</tr>`).join('')}</tbody>
+          </table></div>`
+        if (!report.totals) panelMessage(feedback, 'Добавьте строку «Итого», если нужны цели для всего магазина.')
+        valid = true
+      } catch (error) {
+        preview.innerHTML = emptyState('Проверьте скопированные строки', error.message)
+        panelMessage(feedback, error.message, 'error')
+      }
+    }
+    save.disabled = !valid || working
+  }
+
+  async function submitReport() {
+    if (working || !valid || !form.reportValidity()) return
+    const submitted = { date: dateInput.value, text: input.value }
+    working = true
+    save.disabled = true
+    input.readOnly = true
+    dateInput.disabled = true
+    panelMessage(feedback, 'Сохраняем показатели…')
+    try {
+      const result = await api('/report', { method: 'PUT', data: submitted })
+      panelMessage(feedback, `Показатели за ${dateLabel(result.date)} сохранены. Цели обновлены на общем экране.`, 'success')
+      onSave()
+    } catch (error) {
+      panelMessage(feedback, error.message, 'error')
+    } finally {
+      working = false
+      save.disabled = !valid
+      input.readOnly = false
+      dateInput.disabled = false
+    }
+  }
+
+  input.addEventListener('input', previewReport)
+  form.addEventListener('submit', event => { event.preventDefault(); void submitReport() })
+  previewReport()
+}
+
+const links = document.querySelectorAll('[data-page]')
+const sections = [...document.querySelectorAll('main > .workspace-section')]
+function selectSection() {
+  const hash = location.hash.slice(1)
+  const selected = sections.some(section => section.id === hash) ? hash : 'goals'
+  for (const section of sections) section.hidden = section.id !== selected
+  links.forEach(link => {
+    if (link.dataset.page === selected) link.setAttribute('aria-current', 'location')
+    else link.removeAttribute('aria-current')
+  })
+  if (selected === 'goals') void refreshGoals()
+  if (selected === 'payroll') void refreshPayroll()
+  window.scrollTo(0, 0)
+}
+
+mastheadDate.textContent = dateLabel(today(), fullDate)
+
+const refreshGoals = renderGoals(document.querySelector('#goals'))
+const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
+const refreshRoster = renderSchedule(document.querySelector('#schedule'), { api, onSave: refreshGoals })
+renderReport(document.querySelector('#report'), () => {
+  void refreshGoals()
+  void refreshRoster()
+})
+window.addEventListener('hashchange', selectSection)
+selectSection()

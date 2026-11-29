@@ -10,7 +10,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1 --strictPort"
+    "preview": "vite preview --host 127.0.0.1 --strictPort",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --test"
   },
   "devDependencies": {
     "vite": "^8.0.0"
