@@ -8,9 +8,12 @@ import test from 'node:test'
 import { createApi } from '../server/api.js'
 import { daysInMonth, today } from '../src/model.js'
 
-test('GitHub Pages читает и сохраняет данные через Serve только для разрешённой учётной записи', async t => {
+test('Funnel разрешает анонимно читать и изменять демоданные', t => verifyAccess(t, true))
+test('Serve требует разрешённую учётную запись', t => verifyAccess(t, false))
+
+async function verifyAccess(t, publicDemo) {
   const directory = await mkdtemp(join(tmpdir(), 'fileupra-'))
-  const access = { origin: 'https://example.github.io', login: 'owner@example.com' }
+  const access = { origin: 'https://example.github.io', login: 'owner@example.com', publicDemo }
   const api = createApi({ FILEUPRA_DATA_DIR: directory })
   const server = createServer((req, res) => {
     void api.handle(req, res, () => res.writeHead(404).end(), access)
@@ -25,11 +28,11 @@ test('GitHub Pages читает и сохраняет данные через Se
 
   const base = `http://127.0.0.1:${server.address().port}`
   const login = { 'Tailscale-User-Login': access.login }
-  const headers = { ...login, Origin: access.origin }
+  const headers = publicDemo ? { Origin: access.origin } : { ...login, Origin: access.origin }
 
   for (const unauthorized of [{}, { 'Tailscale-User-Login': 'guest@example.com' }]) {
     const result = await fetch(`${base}/api/payroll`, { headers: unauthorized })
-    assert.equal(result.status, 403)
+    assert.equal(result.status, publicDemo ? 200 : 403)
     await result.json()
   }
   const wrongOrigin = await fetch(`${base}/api/goals`, { headers: { ...login, Origin: 'https://other.example.com' } })
@@ -76,4 +79,4 @@ test('GitHub Pages читает и сохраняет данные через Se
     assert.equal(result.status, 200, path)
     assert.equal((await result.json()).reportDate, date, path)
   }
-})
+}

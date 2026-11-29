@@ -12,12 +12,13 @@ let remoteAccess
 if (process.env.FILEUPRA_REMOTE_PORT) {
   const origin = process.env.FILEUPRA_WEB_ORIGIN?.trim()
   const login = process.env.FILEUPRA_TAILSCALE_USER?.trim()
+  const publicDemo = process.env.FILEUPRA_PUBLIC_DEMO === '1'
   const address = URL.parse(origin ?? '')
   if (!Number.isInteger(remotePort) || remotePort < 1024 || remotePort > 65535 || remotePort === localPort
-    || address?.protocol !== 'https:' || address.origin !== origin || !login) {
+    || address?.protocol !== 'https:' || address.origin !== origin || (!publicDemo && !login)) {
     throw new Error('Для Tailscale задайте отдельный FILEUPRA_REMOTE_PORT, HTTPS FILEUPRA_WEB_ORIGIN и FILEUPRA_TAILSCALE_USER.')
   }
-  remoteAccess = { origin, login }
+  remoteAccess = { origin, login, publicDemo }
 }
 
 const types = new Map([

@@ -17,9 +17,7 @@ function dateLabel(date, format = shortDate) {
 }
 
 async function api(path, { method = 'GET', data, signal } = {}) {
-  const unavailable = remoteApi
-    ? 'Сервер УПРА недоступен. Проверьте, что Tailscale подключён. Если браузер запрашивает доступ к локальной сети, разрешите его для этой страницы.'
-    : 'Сервер УПРА недоступен. Проверьте подключение и повторите попытку.'
+  const unavailable = 'Сервер УПРА недоступен. Проверьте подключение к интернету и повторите попытку.'
   let response
   try {
     response = await fetch(`${apiBase}${path}`, {

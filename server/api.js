@@ -98,7 +98,7 @@ export function createApi(env) {
         response.setHeader('Access-Control-Allow-Origin', origin)
         response.setHeader('Vary', 'Origin')
       }
-      if (remoteAccess && request.headers['tailscale-user-login'] !== remoteAccess.login) {
+      if (remoteAccess && remoteAccess.publicDemo !== true && request.headers['tailscale-user-login'] !== remoteAccess.login) {
         throw new RequestError(403, 'Подключитесь к Tailscale с учётной записью, которой открыт доступ к УПРА.')
       }
       if (request.method === 'OPTIONS') {
