@@ -4,34 +4,29 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="data:," />
-    <meta name="theme-color" content="#e9e8e1" />
-    <title>УПРА — цели и график</title>
+    <meta name="theme-color" content="#3556a9" />
+    <title>Сайт Упра</title>
   </head>
   <body>
     <div class="app-shell">
-      <header class="masthead">
-        <a class="masthead-brand" href="#goals">Сделал фанат Артёма Титова</a>
-        <span class="masthead-rule" aria-hidden="true"></span>
-        <span class="masthead-meta" id="masthead-date"></span>
-      </header>
-      <div class="workspace">
-        <aside class="rail">
-          <a class="rail-mark" href="#goals" aria-label="УПРА, цели на смену">УП</a>
-          <nav class="rail-nav" aria-label="Разделы инструмента">
+      <header class="dashboard-header">
+        <a class="wordmark" href="#goals" aria-label="Сайт Упра — главная">Сайт Упра</a>
+        <nav class="rail-nav" aria-label="Разделы инструмента">
             <a class="rail-link" href="#goals" data-page="goals">
-              <span class="rail-icon" aria-hidden="true">◎</span><span class="rail-label">Цели</span>
-            </a>
-            <a class="rail-link" href="#report" data-page="report">
-              <span class="rail-icon" aria-hidden="true">≡</span><span class="rail-label">План / факт</span>
-            </a>
-            <a class="rail-link" href="#schedule" data-page="schedule">
-              <span class="rail-icon" aria-hidden="true">▦</span><span class="rail-label">График</span>
+              <span class="rail-label">Цели</span>
             </a>
             <a class="rail-link" href="#payroll" data-page="payroll">
-              <span class="rail-icon" aria-hidden="true">₽</span><span class="rail-label">Расчёт</span>
+              <span class="rail-label">Расчёт</span>
+            </a>
+            <a class="rail-link" href="#report" data-page="report">
+              <span class="rail-label">План / факт</span>
+            </a>
+            <a class="rail-link" href="#schedule" data-page="schedule">
+              <span class="rail-label">График</span>
             </a>
           </nav>
-        </aside>
+      </header>
+      <div class="workspace">
         <main class="screen">
           <section class="workspace-section" id="goals" aria-labelledby="goals-title"></section>
           <section class="workspace-section" id="report" aria-labelledby="report-section-title" hidden></section>
@@ -40,6 +35,7 @@
         </main>
       </div>
     </div>
+    <footer class='credit'>Сделал фанат Артёма Титова</footer>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

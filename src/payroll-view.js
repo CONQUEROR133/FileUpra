@@ -1,10 +1,10 @@
 import { escapeHtml } from './view-utils.js'
 
 const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
-const actualPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 })
-const forecastPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const wholeRubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
+const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 })
 const rateKeys = ['turnover', 'accessories', 'services']
-const rateHeaders = ['Оборот', 'Аксы', 'Сервисы', 'Премия']
+const rateHeaders = ['Оборот', 'Аксессуары', 'Сервисы', 'Премия']
 const payColumns = [
   ['regular', 'За часы'],
   ['overtime', 'За переработки'],
@@ -16,7 +16,13 @@ const payColumns = [
 
 const format = (number, formatter) => Number.isFinite(number) ? formatter.format(number) : '—'
 
-function rateCell(value, formatter) {
+function planTrack(value) {
+  return Number.isFinite(value)
+    ? `<span class="plan-track" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, value * 100))}%"></i></span>`
+    : ''
+}
+
+function rateCell(value, amount, label) {
   let level = ''
   if (Number.isFinite(value)) {
     if (value >= 1) level = 'met'
@@ -25,11 +31,13 @@ function rateCell(value, formatter) {
     else if (value >= 0.5) level = 'low'
     else level = 'behind'
   }
-  return `<td class="payroll-rate" data-level="${level}">${format(value, formatter)}</td>`
+  return `<td class="payroll-rate" data-label="${label}" data-level="${level}">
+    <span class="rate-percent">${format(value, percent)}</span>
+    <span>${format(amount, wholeRubles)}</span>${planTrack(value)}</td>`
 }
 
 function table(id, label, columns, rows, cells) {
-  return `<section class="panel" aria-labelledby="${id}">
+  return `<section class="panel payroll-panel" aria-labelledby="${id}">
     <header class="panel-head"><h3 id="${id}">${label}</h3></header>
     <div class="table-wrap" tabindex="0" role="region" aria-labelledby="${id}">
       <table class="data-table payroll-table">
@@ -40,11 +48,34 @@ function table(id, label, columns, rows, cells) {
   </section>`
 }
 
-function performanceTable(phase, title, rows, formatter) {
+function forecastAmount(row, key) {
+  const plan = row.metrics?.[key]?.plan
+  const rate = row.forecast[key]
+  return Number.isFinite(plan) && Number.isFinite(rate) ? plan * rate : null
+}
+
+function performanceTable(phase, title, rows) {
   return table(`payroll-${phase}`, title, rateHeaders, rows, row => {
     const rates = row[phase]
-    return `${rateKeys.map(key => rateCell(rates[key], formatter)).join('')}<td>${format(rates.bonus, currency)}</td>`
+    return `${rateKeys.map((key, i) => rateCell(rates[key], phase === 'actual' ? row.metrics?.[key]?.fact : forecastAmount(row, key), rateHeaders[i])).join('')}<td data-label="Премия"><strong class="bonus-amount">${format(rates.bonus, currency)}</strong></td>`
   })
+}
+
+function employeeSummary(row) {
+  const measures = [
+    ['Оплата за часы', row.payment.total],
+    ['Премия по факту', row.actual.bonus],
+    ['С премией по прогнозу', row.payment.forecast],
+  ]
+  return `<strong class="salary-amount">${format(row.payment.actual, currency)}</strong>
+    <dl class="salary-details">${measures.map(([label, value]) =>
+      `<div><dt>${label}</dt><dd>${format(value, currency)}</dd></div>`).join('')}</dl>
+    <div class="salary-plans">${rateKeys.map((key, index) => {
+      const actual = row.actual[key]
+      return `<article class="salary-plan"><header><h4>${rateHeaders[index]}</h4>
+        <span class="plan-percent">План ${format(row.metrics?.[key]?.plan, currency)}</span></header>${planTrack(actual)}
+        <p>Факт <strong>${format(row.metrics?.[key]?.fact, currency)}</strong></p><p>Прогноз <strong>${format(forecastAmount(row, key), currency)}</strong></p></article>`
+    }).join('')}</div>`
 }
 
 export function renderPayroll(container, { api, dateLabel }) {
@@ -63,6 +94,7 @@ export function renderPayroll(container, { api, dateLabel }) {
   const status = container.querySelector('[data-payroll-status]')
   const output = container.querySelector('[data-payroll-results]')
   let requestId = 0
+  let selectedEmployee = ''
 
   async function refresh() {
     const id = ++requestId
@@ -85,13 +117,25 @@ export function renderPayroll(container, { api, dateLabel }) {
       if (result.needsReport) notices.push('Для пустых значений проверьте строку «Итого» и колонки выполнения, прогноза и выплат за часы в полном отчёте.')
       if (result.needsSchedule) notices.push('Прогноз пятого продавца появится после первой прошедшей смены по графику.')
       status.textContent = notices.join(' ')
+      const selectedIndex = Math.max(0, rows.findIndex(row => row.name === selectedEmployee))
       output.innerHTML = `
+        <section class="salary-overview" aria-labelledby="salary-summary-title">
+          <header><h3 id="salary-summary-title">Выплата с премией по факту</h3>
+            <label>Сотрудник <select data-payroll-person>${rows.map((row, index) =>
+              `<option value="${index}" ${index === selectedIndex ? 'selected' : ''}>${escapeHtml(row.name)}</option>`).join('')}</select></label>
+          </header><div data-salary-summary>${employeeSummary(rows[selectedIndex])}</div>
+        </section>
         <div class="payroll-performance">
-          ${performanceTable('actual', 'Факт', rows, actualPercent)}
-          ${performanceTable('forecast', 'Прогноз', rows, forecastPercent)}
+          ${performanceTable('actual', 'Факт', rows)}
+          ${performanceTable('forecast', 'Прогноз', rows)}
         </div>
         ${table('payroll-hours', 'Часы', payColumns.map(([, label]) => label), rows, row =>
-          payColumns.map(([key]) => `<td>${format(row.payment[key], currency)}</td>`).join(''))}`
+          payColumns.map(([key, label]) => `<td class="pay-${key}" data-label="${label}">${format(row.payment[key], currency)}</td>`).join(''))}`
+      output.querySelector('[data-payroll-person]').addEventListener('change', event => {
+        const row = rows[Number(event.currentTarget.value)]
+        selectedEmployee = row.name
+        output.querySelector('[data-salary-summary]').innerHTML = employeeSummary(row)
+      })
     } catch (error) {
       if (id === requestId) status.textContent = error.message
     }

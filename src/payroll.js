@@ -112,7 +112,7 @@ export function calculatePayroll(report, schedule, date) {
       ? projectedRates(personalMetrics, completedShifts, totalShifts)
       : rateFractions(payroll?.forecast)
     const forecast = results(forecastRates, grade, sellerMultiplier)
-    return { name: name.split(' ')[1] || name, actual, forecast, payment: payment(payroll?.hours, actual.bonus, forecast.bonus) }
+    return { name: name.split(' ')[1] || name, metrics: personalMetrics, actual, forecast, payment: payment(payroll?.hours, actual.bonus, forecast.bonus) }
   })
 
   const month = date.slice(0, 7)
@@ -129,7 +129,7 @@ export function calculatePayroll(report, schedule, date) {
   const actual = results(rateFractions(report.storeRates), managerGrade, managerMultiplier)
   const forecast = results(storeForecast, managerGrade, managerMultiplier)
   const managerHours = report.employees.find(employee => employee.manager)?.payroll?.hours
-  rows.push({ name: 'УПР', actual, forecast, payment: payment(managerHours, actual.bonus, forecast.bonus) })
+  rows.push({ name: 'УПР', metrics: report.totals, actual, forecast, payment: payment(managerHours, actual.bonus, forecast.bonus) })
 
   const needsReport = !report.totals || !managerHours || rows.some((row, index) =>
     row.payment.actual === null || (index !== 4 || completedShifts) && row.payment.forecast === null)

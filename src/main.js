@@ -10,7 +10,7 @@ const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: '
 const detailCurrency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
 const fullDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' })
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
-const mastheadDate = document.querySelector('#masthead-date')
+const employeeTargets = targets.filter(({ key }) => key !== 'turnover120')
 
 function dateLabel(date, format = shortDate) {
   return format.format(new Date(`${date}T00:00:00Z`))
@@ -59,16 +59,20 @@ function metricCards(values) {
     </article>`).join('')
 }
 
+function targetAmount(value) {
+  if (!Number.isFinite(value)) return '<span class="amount-missing">—</span>'
+  if (value < 0) return `<span class="amount exceeded">${currency.format(value)}</span>`
+  return `<span class="amount">${currency.format(value)}</span>`
+}
+
 function teamRows(people) {
   return people.map(employee => {
-    const { name, shiftToday, remaining, status, values } = employee
-    const shift = shiftToday === null ? 'График не заполнен' : shiftToday ? 'В смене' : 'Вне смены'
+    const { name, remaining, status, values } = employee
     const note = status === 'no-shifts' ? 'Нет смен' : remaining ?? '—'
     return `<tr>
       <th scope="row"><span class="person-name">${escapeHtml(name)}</span></th>
-      <td data-label="Статус"><span class="shift-tag ${shiftToday ? 'is-today' : ''}">${shift}</span></td>
-      <td data-label="Осталось смен">${note}</td>
-      ${targets.map(({ key, label, level }) => `<td data-label="${label} ${level}">${values ? currency.format(values[key]) : '—'}</td>`).join('')}
+      <td data-label="Осталось смен"><span class="shift-count">${note}</span></td>
+      ${employeeTargets.map(({ key, label, level }) => `<td data-label="${label} ${level}">${targetAmount(values?.[key])}</td>`).join('')}
     </tr>`
   }).join('')
 }
@@ -79,13 +83,14 @@ function balanceTable(balances) {
   function row(name, values) {
     return `<tr><th scope="row">${escapeHtml(name)}</th>${targets.map(({ key }) => {
       const value = values?.[key]
-      return `<td${value < 0 ? ' class="over-target"' : ''}>${Number.isFinite(value) ? currency.format(value) : '—'}</td>`
+      return `<td>${targetAmount(value)}</td>`
     }).join('')}</tr>`
   }
-  return `<div class="table-wrap" tabindex="0" role="region" aria-label="Осталось закрыть за месяц">
+  return `<header class="panel-head"><h2>Осталось закрыть за месяц</h2></header>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Осталось закрыть за месяц">
     <table class="data-table balance-table" aria-label="Осталось закрыть за месяц">
-      <thead><tr><th rowspan="2" scope="col">Осталось закрыть</th><th colspan="3" scope="colgroup">до 100%</th><th rowspan="2" scope="col">Оборот на 120%</th></tr>
-      <tr><th scope="col">Оборот</th><th scope="col">Аксы</th><th scope="col">Сервисы</th></tr></thead>
+      <thead><tr><th rowspan="2" scope="col">Сотрудник</th><th colspan="3" scope="colgroup">До 100% плана</th><th rowspan="2" scope="col">Оборот до 120%</th></tr>
+      <tr><th scope="col">Оборот</th><th scope="col">Аксессуары</th><th scope="col">Сервисы</th></tr></thead>
       <tbody>${employees.map(({ name, values }, index) => row(
         shortNames.indexOf(shortNames[index]) === shortNames.lastIndexOf(shortNames[index]) ? shortNames[index] : name, values
       )).join('')}</tbody>
@@ -142,10 +147,10 @@ function renderGoals(container) {
     }
 
     team.innerHTML = `<div class="table-wrap"><table class="data-table goals-table">
-      <thead><tr><th scope="col">Сотрудник</th><th scope="col">Статус</th><th scope="col">Осталось смен</th>
-      ${targets.map(({ label, level }) => `<th scope="col">${label} <span>${level}</span></th>`).join('')}
+      <thead><tr><th scope="col">Сотрудник</th><th scope="col">Осталось смен</th>
+      ${employeeTargets.map(({ label, level }) => `<th scope="col">${label} <span>${level}</span></th>`).join('')}
       </tr></thead><tbody>${teamRows(employees)}</tbody>
-    </table></div>`
+    </table></div><p class="table-note">Сумма со знаком минус показывает, на сколько перевыполнен план.</p>`
   }
 
   async function refresh(background = false) {
@@ -159,7 +164,6 @@ function renderGoals(container) {
       payload = result
       const currentDay = dateLabel(result.date, fullDate)
       dayLabel.textContent = currentDay
-      mastheadDate.textContent = currentDay
       container.querySelector('[data-metrics]').innerHTML = metricCards(result.store?.values)
       const balancePanel = container.querySelector('[data-balances]')
       balancePanel.hidden = !result.balances
@@ -237,7 +241,11 @@ function renderReport(container, onSave) {
           <thead><tr><th scope="col">Сотрудник</th>${targets.slice(0, 3).map(metric => `<th scope="col">${metric.label}</th>`).join('')}</tr></thead>
           <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${targets.slice(0, 3).map(({ key }) => {
             const values = row.metrics[key]
-            return `<td><span class="fact-plan"><span>План ${detailCurrency.format(values.plan)}</span><strong>Факт ${detailCurrency.format(values.fact)}</strong></span></td>`
+            const ratio = values.plan > 0 ? values.fact / values.plan : null
+            const track = Number.isFinite(ratio)
+              ? `<span class="plan-track" aria-hidden="true"><i style="width:${Math.min(100, Math.max(0, ratio * 100))}%"></i></span>`
+              : ''
+            return `<td><span class="fact-plan"><span>План ${detailCurrency.format(values.plan)}</span><strong>Факт ${detailCurrency.format(values.fact)}</strong>${track}</span></td>`
           }).join('')}</tr>`).join('')}</tbody>
           </table></div>`
         if (!report.totals) panelMessage(feedback, 'Добавьте строку «Итого», если нужны цели для всего магазина.')
@@ -292,7 +300,6 @@ function selectSection() {
   window.scrollTo(0, 0)
 }
 
-mastheadDate.textContent = dateLabel(today(), fullDate)
 
 const refreshGoals = renderGoals(document.querySelector('#goals'))
 const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
