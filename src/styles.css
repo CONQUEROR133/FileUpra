@@ -15,7 +15,7 @@
   --mono-font: "Cascadia Mono", Consolas, "Liberation Mono", monospace;
   --inset: clamp(1.25rem, 3.4vw, 3.5rem);
   font-family: var(--body-font);
-  font-size: 100%;
+  font-size: 80%;
   color: var(--ink);
   background: var(--page);
 }
@@ -482,7 +482,7 @@ h3 {
 }
 
 
-@media (max-width: 68rem) {
+@media (max-width: 54.4rem) {
   .payroll-performance { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -749,7 +749,7 @@ h3 {
   gap: 0.6rem;
 }
 
-@media (max-width: 57rem) {
+@media (max-width: 45.6rem) {
   .app-shell {
     width: calc(100% - 2rem);
   }
@@ -771,7 +771,7 @@ h3 {
   }
 }
 
-@media (max-width: 40rem) {
+@media (max-width: 32rem) {
   .app-shell {
     width: calc(100% - 1.25rem);
     padding-block: 0.6rem;
@@ -885,7 +885,7 @@ body {
 .metric:nth-child(4) { --accent: #f39832; }
 .metric-level { font: 650 .8rem var(--body-font); letter-spacing: 0; }
 .credit { text-align: center; padding: .8rem; color: var(--muted); font-size: .8rem; }
-@media (max-width: 48rem) {
+@media (max-width: 38.4rem) {
   .dashboard-header { flex-wrap: wrap; gap: .9rem; padding: 1rem; }
   .rail-nav { order: 1; width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: .15rem; }
   .rail-link { padding: .65rem .1rem; text-align: center; font-size: .85rem; }
@@ -894,7 +894,7 @@ body {
 
 .data-table thead th { font-family: var(--body-font); font-weight: 680; }
 .schedule-total { background: #edf3ff; color: #294c88; font-weight: 700; }
-@media (max-width: 40rem) {
+@media (max-width: 32rem) {
   .goals-table thead {
     position: absolute;
     width: 1px;
@@ -982,7 +982,7 @@ body {
 .salary-plan p strong { color: var(--ink); }
 .payroll-results .panel-head { background: linear-gradient(105deg, #f5f8ff, #fff); }
 .payroll-table tbody td:last-child { font-weight: 700; }
-@media (max-width: 40rem) {
+@media (max-width: 32rem) {
   .salary-details, .salary-plans { grid-template-columns: 1fr; }
   .salary-details > div { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
   .salary-details dd { margin: 0; text-align: right; }
@@ -1013,7 +1013,7 @@ body {
 .pay-total { font-weight: 700; }
 .pay-actual { border-inline-start: 1px solid var(--hairline); background: #eff8f4; font-weight: 700; color: #155c49; }
 .pay-forecast { background: #f5f2fb; color: #524580; }
-@media (max-width: 44rem) {
+@media (max-width: 35.2rem) {
   .payroll-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .payroll-table, .payroll-table tbody { display: block; }
   .payroll-table tbody tr {
