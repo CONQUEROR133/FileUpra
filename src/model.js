@@ -144,7 +144,7 @@ export function parseShift(value) {
   return hours
 }
 
-function calculateTargets(metrics, remaining) {
+function calculateTargets(metrics, remaining = 1) {
   return Object.fromEntries(targets.map(({ key }) => {
     const turnover120 = key === 'turnover120'
     const { plan, fact } = metrics[turnover120 ? 'turnover' : key]
@@ -153,7 +153,7 @@ function calculateTargets(metrics, remaining) {
 }
 
 export function calculateGoals(report, schedule, date) {
-  if (!report) return { dayOne: false, employees: [], store: null }
+  if (!report) return { dayOne: false, employees: [], store: null, balances: null }
 
   const month = date.slice(0, 7)
   const day = Number(date.slice(-2))
@@ -181,5 +181,11 @@ export function calculateGoals(report, schedule, date) {
     ? { remainingDays, values: remainingDays === 0 ? null : calculateTargets(report.totals, remainingDays) }
     : null
 
-  return { dayOne: day === 1, employees, store }
+  const balances = {
+    employees: report.employees.filter(person => !person.manager).map(({ name, metrics }) => ({
+      name, values: calculateTargets(metrics),
+    })),
+    store: report.totals ? calculateTargets(report.totals) : null,
+  }
+  return { dayOne: day === 1, employees, store, balances }
 }

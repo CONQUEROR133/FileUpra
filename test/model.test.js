@@ -156,6 +156,21 @@ test('цели магазина делят отдельную строку Ит�
   })
 })
 
+test('месячный остаток использует весь отчёт и отдельное Итого независимо от смен', () => {
+  const report = parseReport([supervisor, seller, totals].join('\n'))
+  const emptySchedule = { revision: 2, rows: [] }
+  const balances = calculateGoals(report, emptySchedule, '2026-11-01').balances
+  assert.deepEqual(balances.employees.map(row => row.name), [sellerName])
+  const values = balances.employees[0].values
+  assert.equal(values.turnover, -160)
+  assert.equal(values.turnover120, 80)
+  assert.ok(Math.abs(values.accessories - 60.89) < 1e-9)
+  assert.equal(values.services, 1)
+  assert.deepEqual(balances.store, { turnover: 500, accessories: 100, services: 20, turnover120: 900 })
+  assert.deepEqual(calculateGoals(report, null, '2026-11-30').balances, balances)
+  assert.equal(calculateGoals(parseReport(seller), null, '2026-11-30').balances.store, null)
+})
+
 test('сохраняет результат формул Excel на первое число и при переходе месяцев', () => {
   const report = parseReport(`${seller}\n${totals}`)
   const schedule = scheduleFor('2026-02', [[1, 9], [7, 9]])

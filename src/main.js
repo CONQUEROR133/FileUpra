@@ -73,6 +73,26 @@ function teamRows(people) {
   }).join('')
 }
 
+function balanceTable(balances) {
+  const { employees, store } = balances
+  const shortNames = employees.map(({ name }) => name.split(' ')[1] || name)
+  function row(name, values) {
+    return `<tr><th scope="row">${escapeHtml(name)}</th>${targets.map(({ key }) => {
+      const value = values?.[key]
+      return `<td${value < 0 ? ' class="over-target"' : ''}>${Number.isFinite(value) ? currency.format(value) : '—'}</td>`
+    }).join('')}</tr>`
+  }
+  return `<div class="table-wrap" tabindex="0" role="region" aria-label="Осталось закрыть за месяц">
+    <table class="data-table balance-table" aria-label="Осталось закрыть за месяц">
+      <thead><tr><th rowspan="2" scope="col">Осталось закрыть</th><th colspan="3" scope="colgroup">до 100%</th><th rowspan="2" scope="col">Оборот на 120%</th></tr>
+      <tr><th scope="col">Оборот</th><th scope="col">Аксы</th><th scope="col">Сервисы</th></tr></thead>
+      <tbody>${employees.map(({ name, values }, index) => row(
+        shortNames.indexOf(shortNames[index]) === shortNames.lastIndexOf(shortNames[index]) ? shortNames[index] : name, values
+      )).join('')}</tbody>
+      <tfoot>${row('Магазин', store)}</tfoot>
+    </table></div>`
+}
+
 function renderGoals(container) {
   container.innerHTML = `
     <header class="screen-head">
@@ -96,7 +116,8 @@ function renderGoals(container) {
         <label class="team-filter"><input type="checkbox" data-on-shift> Только в смене</label>
       </header>
       <div data-team>${emptyState('Загрузка целей', 'Получаем показатели магазина.')}</div>
-    </section>`
+    </section>
+    <section class="panel" data-balances aria-label="Осталось закрыть за месяц" hidden></section>`
 
   const dayLabel = container.querySelector('[data-day-label]')
   const filter = container.querySelector('[data-on-shift]')
@@ -140,6 +161,9 @@ function renderGoals(container) {
       dayLabel.textContent = currentDay
       mastheadDate.textContent = currentDay
       container.querySelector('[data-metrics]').innerHTML = metricCards(result.store?.values)
+      const balancePanel = container.querySelector('[data-balances]')
+      balancePanel.hidden = !result.balances
+      balancePanel.innerHTML = result.balances ? balanceTable(result.balances) : ''
       container.querySelector('[data-source]').textContent = [result.storeName, result.reportDate && `Показатели от ${dateLabel(result.reportDate)}`].filter(Boolean).join(' · ')
       info.textContent = result.dayOne
         ? 'В первый день месяца формула Excel не рассчитывает цели продавцов.'

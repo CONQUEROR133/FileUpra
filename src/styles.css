@@ -478,6 +478,36 @@ h3 {
   text-align: right;
 }
 
+.balance-table {
+  min-width: 29rem;
+  color: #142634;
+  background: #e0eef9;
+}
+
+.balance-table :is(th, td) {
+  border-inline-end: 1px solid #819bab;
+  text-align: center;
+}
+
+.balance-table thead th, .balance-table tbody th, .balance-table tfoot th {
+  color: #142634;
+  background: #a7c9e5;
+}
+
+.balance-table td {
+  white-space: nowrap;
+}
+
+.balance-table .over-target {
+  background: #96dcb1;
+  color: #093a20;
+}
+
+.balance-table tfoot > tr > * {
+  border-top: 2px solid #567386;
+  font-weight: 700;
+}
+
 .person-name {
   color: var(--ink);
   font-weight: 650;
