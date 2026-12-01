@@ -1,8 +1,7 @@
-import { mkdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { randomBytes } from 'node:crypto'
+import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
-import { calculatePayroll, payrollSettings } from '../src/payroll.js'
+import { calculatePayroll } from '../src/payroll.js'
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -45,22 +44,14 @@ async function readBody(request) {
 }
 
 export function createApi(env) {
-  const directory = resolve(env.FILEUPRA_DATA_DIR || '.data')
-  mkdirSync(directory, { recursive: true })
-  const db = new DatabaseSync(join(directory, 'fileupra.sqlite'))
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 3000;
-    CREATE TABLE IF NOT EXISTS report (date TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS schedule (month TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL);
-  `)
+  const { db, close } = openDatabase(env)
+  const sessions = new Map()
 
   const findReport = db.prepare('SELECT * FROM report WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 1')
   const findSchedule = db.prepare('SELECT * FROM schedule WHERE month = ?')
-  const writeReport = db.prepare(`
-    INSERT INTO report (date, payload, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(date) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
-  `)
+  const reportVersion = db.prepare('SELECT revision, updated_at AS updatedAt FROM report WHERE date = ?')
+  const insertReport = db.prepare('INSERT INTO report (payload, updated_at, date) VALUES (?, ?, ?) ON CONFLICT(date) DO NOTHING')
+  const updateReport = db.prepare('UPDATE report SET payload = ?, updated_at = ?, revision = revision + 1 WHERE date = ? AND revision = ?')
   const writeSchedule = db.prepare(`
     INSERT INTO schedule (month, payload, revision) VALUES (?, ?, 1)
     ON CONFLICT(month) DO UPDATE SET payload = excluded.payload, revision = schedule.revision + 1
@@ -103,14 +94,25 @@ export function createApi(env) {
       }
       if (request.method === 'OPTIONS') {
         response.writeHead(204, {
-          'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type',
+          'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         })
         response.end()
         return
       }
 
       const action = `${request.method} ${url.pathname}`
+      if (action === 'POST /api/login') {
+        const body = await readBody(request)
+        if (body?.password !== (env.FILEUPRA_PASSWORD || '4')) throw new RequestError(401, 'Неверный пароль.')
+        const now = Date.now()
+        for (const [token, expiry] of sessions) if (expiry <= now) sessions.delete(token)
+        const token = randomBytes(32).toString('base64url')
+        sessions.set(token, now + 30 * 86_400_000)
+        return respond(response, { token })
+      }
+      const token = /^Bearer ([\w-]+)$/.exec(request.headers.authorization ?? '')?.[1]
+      if (!(sessions.get(token) > Date.now())) throw new RequestError(401, 'Введите пароль для входа.')
       if (action === 'GET /api/goals') {
         const date = url.searchParams.get('date') || today()
         if (!validDate(date)) throw new RequestError(400, 'Выберите корректную дату.')
@@ -128,10 +130,11 @@ export function createApi(env) {
         const date = today()
         const month = date.slice(0, 7)
         const report = getReport(month, date)
+        const settings = readPayrollSettings(db)
         respond(response, {
           reportDate: report?.date ?? null,
-          settings: payrollSettings,
-          ...calculatePayroll(report, getSchedule(month), date),
+          settings: { region: settings.region, staffCount: settings.staffCount },
+          ...calculatePayroll(report, getSchedule(month), date, settings),
         })
       } else if (action === 'GET /api/manage') {
         const month = url.searchParams.get('month') || today().slice(0, 7)
@@ -142,15 +145,22 @@ export function createApi(env) {
           reportDate: report?.date ?? null,
           roster: report?.employees.map(({ key, name }) => ({ key, name })) ?? [],
         })
+      } else if (action === 'GET /api/report') {
+        const date = url.searchParams.get('date')
+        if (!validDate(date)) throw new RequestError(400, 'Выберите корректную дату.')
+        respond(response, { date, ...(reportVersion.get(date) ?? { revision: 0, updatedAt: null }) })
       } else if (action === 'PUT /api/report') {
         const body = await readBody(request)
         if (!validDate(body?.date) || typeof body?.text !== 'string') {
           throw new RequestError(400, 'Укажите дату и вставьте показатели из программы.')
         }
+        if (!Number.isSafeInteger(body.revision) || body.revision < 0) throw new RequestError(400, 'Загрузите версию отчёта перед сохранением.')
         let report
         try { report = parseReport(body.text) } catch (error) { throw new RequestError(400, error.message) }
-        writeReport.run(body.date, JSON.stringify(report), new Date().toISOString())
-        respond(response, { date: body.date, employeeCount: report.employees.filter(employee => !employee.manager).length })
+        const args = [JSON.stringify(report), new Date().toISOString(), body.date]
+        const saved = body.revision === 0 ? insertReport.run(...args) : updateReport.run(...args, body.revision)
+        if (!saved.changes) throw new RequestError(409, 'Отчёт за эту дату уже изменился. Сверьте исходные данные и загрузите текущую версию.')
+        respond(response, { date: body.date, revision: body.revision + 1, employeeCount: report.employees.filter(employee => !employee.manager).length })
       } else if (action === 'PUT /api/schedule') {
         const body = await readBody(request)
         if (!validMonth(body?.month) || !Number.isInteger(body?.revision) || body.revision < 0) {
@@ -172,5 +182,5 @@ export function createApi(env) {
     }
   }
 
-  return { handle, close: () => db.close() }
+  return { handle, close }
 }

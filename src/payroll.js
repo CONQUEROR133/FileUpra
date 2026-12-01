@@ -1,60 +1,31 @@
-import { daysInMonth } from './model.js'
-
-// Настройки!C22:C23 и таблицы LOOKUP из Основной!D2 и K2 для выбранного региона.
-export const payrollSettings = {
-  region: 'СПБ, Мурманск, Сургут, Нижневартовск',
-  staffCount: 5,
-}
-
-const managerThresholds = [0, 5000000, 7500000, 10000000, 12500000, 15000000, 17500000, 20000000, 25000000, 30000000, 35000000]
-const managerGrades = [0, 50000, 55000, 60000, 70000, 80000, 90000, 100000, 110000, 120000, 130000]
-const sellerThresholds = [1000000, 1500000, 2000000, 2500000, 3000000, 3500000, 4000000, 4500000, 5000000, 5500000]
-const sellerGrades = [30000, 40000, 50000, 60000, 70000, 80000, 90000, 100000, 110000, 120000]
+import { monthProgress } from './model.js'
 
 const metrics = ['turnover', 'accessories', 'services']
 const asFraction = value => Number.isFinite(value) ? value / 100 : null
 
-function lookupGrade(value, thresholds, grades) {
-  const index = thresholds.findLastIndex(threshold => value >= threshold)
-  return grades[index] ?? null
+function lookupGrade(value, grades) {
+  if (!Number.isFinite(value)) return null
+  return grades.findLast(row => value >= row.minimum)?.amount ?? null
 }
 
-function wholePoints(value) {
-  // Сохраняем целые процентные пункты на границах зон после операций с долями.
-  return Math.floor(Number(value.toPrecision(15)))
-}
-
-// Основной!F45 и L45, ставки Грейды!G2:G6.
-function sellerMultiplier(turnover) {
-  const percent = turnover * 100
-  if (turnover <= 0.8) return wholePoints(percent) * 0.00625
-  const first = 80 * 0.00625
-  if (turnover <= 0.9) return first + wholePoints(percent - 80) * 0.02
-  const second = first + 10 * 0.02
-  if (turnover <= 1) return second + wholePoints(percent - 90) * 0.03
-  return second + 10 * 0.03 + wholePoints(Math.min(turnover, 5) * 100 - 100) * 0.01
-}
-
-// Основной!F60 и L60. Грейды!B2 и B6 в исходнике пусты: нижний порог 0, верхний отсутствует.
-function managerMultiplier(turnover) {
-  const percent = turnover * 100
-  if (turnover <= 0.8) return 0
-  if (turnover <= 0.9) return wholePoints(percent - 80) * 0.03
-  const second = 10 * 0.03
-  if (turnover <= 1) return second + wholePoints(percent - 90) * 0.07
-  return second + 10 * 0.07 + wholePoints(percent - 100) * 0.01
+function multiplier(turnover, bands) {
+  const percent = Math.floor(Number((turnover * 100).toPrecision(15)))
+  return bands.reduce((sum, band, index) => {
+    const end = Math.min(percent, bands[index + 1]?.start ?? percent)
+    return sum + Math.max(0, end - band.start) * band.rate
+  }, 0)
 }
 
 function rateFractions(source) {
   return Object.fromEntries(metrics.map(key => [key, asFraction(source?.[key])]))
 }
 
-function results(rates, grade, multiplier) {
+function results(rates, grade, bands) {
   const { turnover, accessories, services } = rates
   let bonus = null
   if (turnover !== null && turnover <= 0) bonus = 0
   else if ([turnover, accessories, services, grade].every(Number.isFinite)) {
-    bonus = multiplier(turnover) * grade * Math.min(1, accessories) * Math.min(1, services)
+    bonus = multiplier(turnover, bands) * grade * Math.min(1, accessories) * Math.min(1, services)
   }
   return { ...rates, bonus }
 }
@@ -73,10 +44,7 @@ function sellerDistributedPlans(sellers, storePlan) {
   if (!Number.isFinite(storePlan) || !sellers.every(({ payroll }) =>
     Number.isFinite(payroll?.plannedHours) && Number.isFinite(payroll?.coefficient))) return null
 
-  // Настройки!BP27:BP42 и BQ27:BQ42 распределяют план по часам и коэффициентам.
-  const denominator = sellers.slice(0, 6).reduce((sum, row) => sum + row.payroll.plannedHours, 0)
-  if (denominator === 0) return null
-  const weights = sellers.map(({ payroll }) => payroll.plannedHours / denominator * payroll.coefficient)
+  const weights = sellers.map(({ payroll }) => payroll.plannedHours * payroll.coefficient)
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0)
   if (totalWeight === 0) return null
   const plans = weights.map(weight => storePlan / totalWeight * weight)
@@ -87,51 +55,55 @@ function sellerDistributedPlans(sellers, storePlan) {
 function projectedRates(source, elapsed, total) {
   return Object.fromEntries(metrics.map(key => {
     const { plan, fact } = source[key] ?? {}
-    return [key, elapsed && plan ? (fact / elapsed * total) / plan : null]
+    return [key, elapsed > 0 && plan && Number.isFinite(fact) ? (fact / elapsed * total) / plan : null]
   }))
 }
 
-export function calculatePayroll(report, schedule, date) {
+export function calculatePayroll(report, schedule, date, settings) {
   if (!report?.employees.some(employee => employee.payroll)) return { rows: [], needsReport: true }
 
   const sellers = report.employees.filter(employee => !employee.manager)
-  const day = Number(date.slice(-2))
-  const shifts = schedule?.rows.find(row => row.key === sellers[4]?.key)?.days ?? []
-  const totalShifts = shifts.filter(value => typeof value === 'number').length
-  const completedShifts = shifts.slice(0, day - 1).filter(value => typeof value === 'number').length
+  const { elapsed, length } = monthProgress(report.date ?? date)
+  const shiftsByName = new Map((schedule?.rows ?? []).map(row => [row.key, row.days]))
+  let needsSchedule = false
+  let needsReport = !report.totals
   const storePlan = report.totals?.turnover.plan
   const distributed = sellerDistributedPlans(sellers, storePlan)
-  const gradePerSeller = lookupGrade(storePlan / payrollSettings.staffCount, sellerThresholds, sellerGrades)
-  const rows = sellers.map(({ name, payroll, metrics: personalMetrics }, index) => {
+  const gradePerSeller = lookupGrade(storePlan / settings.staffCount, settings.seller.grades)
+  const rows = sellers.map(({ key, name, payroll, metrics: personalMetrics }, index) => {
     const grade = distributed && gradePerSeller !== null
-      ? gradePerSeller * payrollSettings.staffCount * (distributed.plans[index] / distributed.total)
+      ? gradePerSeller * settings.staffCount * (distributed.plans[index] / distributed.total)
       : null
-    const actual = results(rateFractions(payroll?.actual), grade, sellerMultiplier)
-    // Основной!I49:K49 прогнозирует пятую строку продавцов по прошедшим сменам, остальные строки берут прогноз из отчёта.
-    const forecastRates = index === 4
-      ? projectedRates(personalMetrics, completedShifts, totalShifts)
-      : rateFractions(payroll?.forecast)
-    const forecast = results(forecastRates, grade, sellerMultiplier)
-    return { name: name.split(' ')[1] || name, metrics: personalMetrics, actual, forecast, payment: payment(payroll?.hours, actual.bonus, forecast.bonus) }
+    const actual = results(rateFractions(payroll?.actual), grade, settings.seller.bands)
+    let forecastRates = rateFractions(payroll?.forecast)
+    let waitingForShifts = false
+    if (key === settings.shiftForecastKey || metrics.every(metric => forecastRates[metric] === null)) {
+      const shifts = shiftsByName.get(key) ?? []
+      const completed = shifts.slice(0, elapsed).filter(Number.isFinite).length
+      waitingForShifts = completed === 0
+      needsSchedule ||= waitingForShifts
+      forecastRates = projectedRates(personalMetrics, completed, shifts.filter(Number.isFinite).length)
+    }
+    const forecast = results(forecastRates, grade, settings.seller.bands)
+    const pay = payment(payroll?.hours, actual.bonus, forecast.bonus)
+    needsReport ||= pay.actual === null || (!waitingForShifts && pay.forecast === null)
+    return { name: name.split(' ')[1] || name, metrics: personalMetrics, actual, forecast, payment: pay }
   })
 
-  const month = date.slice(0, 7)
-  const yesterday = new Date(`${date}T00:00:00Z`)
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1)
-  const daysElapsed = yesterday.getUTCDate()
-  const monthLength = daysInMonth(month)
   const storeMetrics = Object.fromEntries(metrics.map(key => [key, {
     plan: report.totals?.[key].plan,
-    fact: report.employees.reduce((sum, employee) => sum + employee.metrics[key].fact, 0),
+    fact: report.employees.every(employee => Number.isFinite(employee.metrics[key].fact))
+      ? report.employees.reduce((sum, employee) => sum + employee.metrics[key].fact, 0)
+      : report.totals?.[key].fact,
   }]))
-  const storeForecast = projectedRates(storeMetrics, daysElapsed, monthLength)
-  const managerGrade = lookupGrade(storePlan, managerThresholds, managerGrades)
-  const actual = results(rateFractions(report.storeRates), managerGrade, managerMultiplier)
-  const forecast = results(storeForecast, managerGrade, managerMultiplier)
+  const storeForecast = projectedRates(storeMetrics, elapsed, length)
+  const managerGrade = lookupGrade(storePlan, settings.manager.grades)
+  const actual = results(rateFractions(report.storeRates), managerGrade, settings.manager.bands)
+  const forecast = results(storeForecast, managerGrade, settings.manager.bands)
   const managerHours = report.employees.find(employee => employee.manager)?.payroll?.hours
   rows.push({ name: 'УПР', metrics: report.totals, actual, forecast, payment: payment(managerHours, actual.bonus, forecast.bonus) })
 
-  const needsReport = !report.totals || !managerHours || rows.some((row, index) =>
-    row.payment.actual === null || (index !== 4 || completedShifts) && row.payment.forecast === null)
-  return { rows, needsReport, needsSchedule: sellers.length > 4 && completedShifts === 0 }
+  const managerPay = rows.at(-1).payment
+  needsReport ||= managerPay.actual === null || (elapsed > 0 && managerPay.forecast === null)
+  return { rows, needsReport, dayOne: elapsed === 0, needsSchedule }
 }

@@ -22,6 +22,16 @@ export function daysInMonth(month) {
   return new Date(Date.UTC(year, number, 0)).getUTCDate()
 }
 
+export function monthProgress(date) {
+  const current = new Date(`${date}T00:00:00Z`)
+  const year = current.getUTCFullYear()
+  const month = current.getUTCMonth()
+  const start = Date.UTC(year, month, 1)
+  const next = Date.UTC(year, month + 1, 1)
+  const dayMs = 86_400_000
+  return { elapsed: (current - start) / dayMs, remaining: (next - current) / dayMs, length: (next - start) / dayMs }
+}
+
 export function validDate(date) {
   return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     validMonth(date.slice(0, 7)) && +date.slice(-2) >= 1 && +date.slice(-2) <= daysInMonth(date.slice(0, 7))
@@ -38,13 +48,14 @@ export function employeeKey(name) {
 function reportNumber(cell) {
   if (cell === undefined) return null
   const value = cell.trim().replace(/\s/gu, '').replace(/(?:₽|руб\.?)$/iu, '')
-  if (value === '') return 0
+  if (value === '') return null
 
   const number = Number(value.replace(',', '.').replace('−', '-'))
   return decimal.test(value) && Number.isFinite(number) ? number : null
 }
 
 function amount(cell, row, column) {
+  if (cell?.trim() === '') return null
   const number = reportNumber(cell)
   if (number === null) {
     throw new Error(`Строка ${row}, столбец ${column}. Ожидалось число в плане или факте.`)
@@ -148,16 +159,17 @@ function calculateTargets(metrics, remaining = 1) {
   return Object.fromEntries(targets.map(({ key }) => {
     const turnover120 = key === 'turnover120'
     const { plan, fact } = metrics[turnover120 ? 'turnover' : key]
-    return [key, (plan * (turnover120 ? 1.2 : 1) - fact) / remaining]
+    const value = Number.isFinite(plan) && Number.isFinite(fact)
+      ? (plan * (turnover120 ? 1.2 : 1) - fact) / remaining : null
+    return [key, value]
   }))
 }
 
 export function calculateGoals(report, schedule, date) {
   if (!report) return { dayOne: false, employees: [], store: null, balances: null }
 
-  const month = date.slice(0, 7)
-  const day = Number(date.slice(-2))
-  const monthLength = daysInMonth(month)
+  const { elapsed, remaining: remainingDays, length: monthLength } = monthProgress(date)
+  const day = elapsed + 1
   const scheduleByName = new Map((schedule?.rows ?? []).map(row => [row.key, row.days]))
   const hasSavedSchedule = schedule?.revision > 0
 
@@ -173,12 +185,8 @@ export function calculateGoals(report, schedule, date) {
     return { name, shiftToday, remaining, status, values: status === 'ready' ? calculateTargets(metrics, remaining) : null }
   })
 
-  // График!AM18 использует номер дня вчера, включая переход между месяцами.
-  const [year, monthNumber] = month.split('-').map(Number)
-  const yesterday = new Date(Date.UTC(year, monthNumber - 1, day - 1)).getUTCDate()
-  const remainingDays = monthLength - yesterday
   const store = report.totals
-    ? { remainingDays, values: remainingDays === 0 ? null : calculateTargets(report.totals, remainingDays) }
+    ? { remainingDays, values: calculateTargets(report.totals, remainingDays) }
     : null
 
   const balances = {

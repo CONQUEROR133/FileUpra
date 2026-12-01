@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { readFileSync } from 'node:fs'
+import { readPayrollSettings } from '../server/database.js'
 import { employeeKey, parseReport } from '../src/model.js'
-import { calculatePayroll } from '../src/payroll.js'
+import { calculatePayroll as compute } from '../src/payroll.js'
 
 function reportRow(fields) {
   const cells = Array(31).fill('')
@@ -20,6 +23,55 @@ const sellers = Array.from({ length: 5 }, (_, index) => reportRow({
 const total = reportRow({ 0: 'Итого', 3: 800, 5: 5000000, 6: 4000000, 7: 90, 13: 10000, 14: 9000, 15: 100, 17: 5000, 18: 4000, 19: 100 })
 const compactTotal = [total[0], ...total.slice(3)]
 const date = '2026-11-29'
+const db = new DatabaseSync(':memory:')
+db.exec(readFileSync(new URL('../server/payroll-schema.sql', import.meta.url), 'utf8'))
+const settings = readPayrollSettings(db)
+db.close()
+settings.shiftForecastKey = employeeKey(sellers[4][1])
+const calculatePayroll = (report, schedule, date) => compute(report, schedule, date, settings)
+
+test('прогноз по сменам привязан к сотруднику и дате отчёта после перестановки строк', () => {
+  const report = parseReport([supervisor, ...sellers.toReversed(), total].map(row => row.join('\t')).join('\n'))
+  report.date = '2028-02-02'
+  const schedule = { rows: [{ key: settings.shiftForecastKey, days: [8, 8, 8] }] }
+  const result = calculatePayroll(report, schedule, '2028-02-20')
+  assert.equal(result.rows[0].forecast.turnover, 2.4)
+  assert.equal(result.rows[4].forecast.turnover, 0.95)
+  const custom = { ...settings, manager: { ...settings.manager, grades: [{ minimum: 0, amount: 80000 }] } }
+  for (const [percent, expected] of [[80, 0], [85, 12000], [90, 24000], [95, 52000], [100, 80000], [110, 88000]]) {
+    report.storeRates.turnover = percent
+    assert.ok(Math.abs(compute(report, schedule, date, custom).rows.at(-1).actual.bonus - expected) < 1e-8)
+  }
+})
+
+test('прогноз управляющего ждёт первого прошедшего дня и учитывает високосный февраль', () => {
+  const report = parseReport([supervisor, ...sellers, total].map(row => row.join('\t')).join('\n'))
+  const first = calculatePayroll(report, null, '2028-02-01')
+  const manager = first.rows.at(-1)
+  assert.equal(first.needsReport, false)
+  assert.equal(first.dayOne, true)
+  assert.equal(manager.forecast.turnover, null)
+  assert.equal(manager.payment.forecast, null)
+  assert.equal(manager.payment.actual, 15350)
+  assert.equal(first.rows[0].forecast.turnover, 0.95)
+  const last = calculatePayroll(report, null, '2028-02-29')
+  assert.equal(last.rows.at(-1).forecast.turnover, 4000000 / 28 * 29 / 5000000)
+})
+
+test('пустой факт не превращается в нулевой прогноз, а явный ноль даёт нулевую премию', () => {
+  const fifth = [...sellers[4]]
+  const days = [8, 8]
+  const schedule = { rows: [{ key: employeeKey(fifth[1]), days }] }
+  for (const [cell, expected] of [['', null], ['0', 0]]) {
+    fifth[6] = cell
+    const report = parseReport([supervisor, ...sellers.slice(0, 4), fifth, total].map(row => row.join('\t')).join('\n'))
+    const payroll = calculatePayroll(report, schedule, '2028-02-02')
+    assert.equal(payroll.rows[4].forecast.turnover, expected)
+    assert.equal(payroll.rows[4].forecast.bonus, expected)
+    assert.equal(payroll.needsSchedule, false)
+    assert.equal(payroll.needsReport, expected === null)
+  }
+})
 
 test('рассчитывает факт, прогноз и выплаты по полному отчёту со сдвинутой итоговой строкой', () => {
   const report = parseReport([supervisor, ...sellers, compactTotal].map(row => `| ${row.join(' | ')} |`).join('\n'))

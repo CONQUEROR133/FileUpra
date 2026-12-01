@@ -114,8 +114,9 @@ export function renderPayroll(container, { api, dateLabel }) {
       }
 
       const notices = []
+      if (result.dayOne) notices.push('Прогноз управляющего появится со второго дня месяца при наличии данных.')
       if (result.needsReport) notices.push('Для пустых значений проверьте строку «Итого» и колонки выполнения, прогноза и выплат за часы в полном отчёте.')
-      if (result.needsSchedule) notices.push('Прогноз пятого продавца появится после первой прошедшей смены по графику.')
+      if (result.needsSchedule) notices.push('Для прогноза по сменам нужен график с отработанной сменой до даты отчёта.')
       status.textContent = notices.join(' ')
       const selectedIndex = Math.max(0, rows.findIndex(row => row.name === selectedEmployee))
       output.innerHTML = `

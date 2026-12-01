@@ -8,6 +8,14 @@
     <title>Сайт Упра</title>
   </head>
   <body>
+    <dialog id="login" class="reset-dialog" aria-labelledby="login-title">
+      <form class="input-panel">
+        <h2 id="login-title">Вход в УПРА</h2>
+        <label class="field">Пароль<input name="password" type="password" autocomplete="current-password" required autofocus /></label>
+        <p role="status" data-login-status></p>
+        <button class="button button-primary">Войти</button>
+      </form>
+    </dialog>
     <div class="app-shell">
       <header class="dashboard-header">
         <a class="wordmark" href="#goals" aria-label="Сайт Упра — главная">Сайт Упра</a>

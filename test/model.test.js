@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
 import { calculateGoals, daysInMonth, employeeKey, parseReport, parseShift, validDate } from '../src/model.js'
 
 function clipboardRow(store, name, role, amounts) {
@@ -83,16 +83,19 @@ test('разбирает отчёт целиком с заголовками, н
   }
 })
 
-test('разбирает числа с минусом и нулевые факты из пустых ячеек', () => {
+test('различает отрицательный факт, пустую ячейку и нулевые продажи', () => {
   const report = parseReport(clipboardRow('Магазин А', sellerName, 'Продавец', [
     '3\u202f500,50 ₽', '−50,01', '200', '', '100', '0 руб.',
   ]))
 
   assert.deepEqual(report.employees[0].metrics, {
     turnover: { plan: 3500.5, fact: -50.01 },
-    accessories: { plan: 200, fact: 0 },
+    accessories: { plan: 200, fact: null },
     services: { plan: 100, fact: 0 },
   })
+  const balances = calculateGoals(report, null, '2026-02-01').balances.employees[0].values
+  assert.equal(balances.accessories, null)
+  assert.equal(balances.services, 100)
 })
 
 test('останавливает сохранение обрезанной, дублированной или ошибочной строки', () => {
@@ -171,18 +174,20 @@ test('месячный остаток использует весь отчёт �
   assert.equal(calculateGoals(parseReport(seller), null, '2026-11-30').balances.store, null)
 })
 
-test('сохраняет результат формул Excel на первое число и при переходе месяцев', () => {
+test('считает оставшиеся дни в пределах выбранного месяца, включая сегодняшний', () => {
   const report = parseReport(`${seller}\n${totals}`)
   const schedule = scheduleFor('2026-02', [[1, 9], [7, 9]])
   const first = calculateGoals(report, schedule, '2026-02-01')
 
   assert.equal(first.dayOne, true)
   assert.deepEqual(first.employees[0], { name: sellerName, shiftToday: true, remaining: null, status: 'day-one', values: null })
-  assert.equal(first.store.remainingDays, -3)
-  assert.equal(first.store.values.turnover, 500 / -3)
+  assert.equal(first.store.remainingDays, 28)
+  assert.equal(first.store.values.turnover, 500 / 28)
 
   const sameLength = calculateGoals(report, null, '2026-08-01')
-  assert.deepEqual(sameLength.store, { remainingDays: 0, values: null })
+  assert.equal(sameLength.store.remainingDays, 31)
+  assert.equal(calculateGoals(report, null, '2027-01-01').store.remainingDays, 31)
+  assert.equal(calculateGoals(report, null, '2028-02-01').store.remainingDays, 29)
   const leapYear = calculateGoals(report, null, '2028-02-29')
   assert.equal(leapYear.store.remainingDays, 1)
   assert.equal(validDate('2026-02-29'), false)

@@ -6,6 +6,9 @@ import { escapeHtml } from './view-utils.js'
 
 const remoteApi = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
 const apiBase = `${remoteApi}/api`
+const login = document.querySelector('#login')
+const tokenKey = `fileupra-session:${apiBase}`
+let token = localStorage.getItem(tokenKey)
 const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0, maximumFractionDigits: 0 })
 const detailCurrency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
 const fullDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' })
@@ -19,10 +22,14 @@ function dateLabel(date, format = shortDate) {
 async function api(path, { method = 'GET', data, signal } = {}) {
   const unavailable = 'Сервер УПРА недоступен. Проверьте подключение к интернету и повторите попытку.'
   let response
+  const sentToken = token
+  const headers = {}
+  if (data) headers['Content-Type'] = 'application/json'
+  if (sentToken && path !== '/login') headers.Authorization = `Bearer ${sentToken}`
   try {
     response = await fetch(`${apiBase}${path}`, {
       method,
-      headers: data ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: data ? JSON.stringify(data) : undefined,
       cache: 'no-store',
       signal,
@@ -36,6 +43,11 @@ async function api(path, { method = 'GET', data, signal } = {}) {
   }
   const result = await response.json()
   if (!response.ok) {
+    if (response.status === 401 && path !== '/login' && sentToken === token) {
+      localStorage.removeItem(tokenKey)
+      token = null
+      if (!login.open) login.showModal()
+    }
     const error = new Error(result.error || 'Не удалось получить данные.')
     error.status = response.status
     throw error
@@ -55,7 +67,7 @@ function metricCards(values) {
   return targets.map(({ key, label, level }) => `
     <article class="metric">
       <div class="metric-label">${label}<span class="metric-level">${level}</span></div>
-      <div class="metric-value">${values ? currency.format(values[key]) : '—'}</div>
+      <div class="metric-value">${Number.isFinite(values?.[key]) ? currency.format(values[key]) : '—'}</div>
     </article>`).join('')
 }
 
@@ -206,6 +218,8 @@ function renderReport(container, onSave) {
           <label class="field"><span>Дата показателей</span><input name="date" type="date" value="${today()}" required></label>
           <label class="field paste-field"><span>Отчёт из программы</span><textarea name="report" spellcheck="false" placeholder="Вставьте весь отчёт с помощью Ctrl+V" required></textarea></label>
           <div class="form-actions"><button class="button button-primary" type="submit" disabled>Сохранить показатели</button></div>
+          <p role="status" data-version></p>
+          <button type="button" class="button button-quiet" data-reload-version hidden>Загрузить текущую версию</button>
           <div data-feedback aria-live="polite"></div>
         </form>
       </section>
@@ -224,6 +238,30 @@ function renderReport(container, onSave) {
   const feedback = form.querySelector('[data-feedback]')
   let working = false
   let valid = false
+  let version = null
+  let versionRequest = 0
+  const versionLabel = form.querySelector('[data-version]')
+  const reload = form.querySelector('[data-reload-version]')
+
+  async function loadVersion() {
+    const request = ++versionRequest
+    version = null
+    save.disabled = true
+    reload.hidden = true
+    if (!dateInput.validity.valid) { versionLabel.textContent = ''; return }
+    versionLabel.textContent = 'Проверяем версию отчёта…'
+    try {
+      const current = await api(`/report?date=${encodeURIComponent(dateInput.value)}`)
+      if (request !== versionRequest || current.date !== dateInput.value) return
+      version = current
+      versionLabel.textContent = current.revision ? `Сохранена версия ${current.revision}. Изменена ${new Date(current.updatedAt).toLocaleString('ru-RU')}.` : 'Первый отчёт за эту дату.'
+      save.disabled = !valid || working
+    } catch (error) {
+      if (request !== versionRequest) return
+      versionLabel.textContent = error.message
+      reload.hidden = false
+    }
+  }
 
   function previewReport() {
     valid = false
@@ -241,11 +279,13 @@ function renderReport(container, onSave) {
           <thead><tr><th scope="col">Сотрудник</th>${targets.slice(0, 3).map(metric => `<th scope="col">${metric.label}</th>`).join('')}</tr></thead>
           <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${targets.slice(0, 3).map(({ key }) => {
             const values = row.metrics[key]
-            const ratio = values.plan > 0 ? values.fact / values.plan : null
+            const ratio = values.plan > 0 && Number.isFinite(values.fact) ? values.fact / values.plan : null
             const track = Number.isFinite(ratio)
               ? `<span class="plan-track" aria-hidden="true"><i style="width:${Math.min(100, Math.max(0, ratio * 100))}%"></i></span>`
               : ''
-            return `<td><span class="fact-plan"><span>План ${detailCurrency.format(values.plan)}</span><strong>Факт ${detailCurrency.format(values.fact)}</strong>${track}</span></td>`
+            const plan = Number.isFinite(values.plan) ? detailCurrency.format(values.plan) : '—'
+            const fact = Number.isFinite(values.fact) ? detailCurrency.format(values.fact) : '—'
+            return `<td><span class="fact-plan"><span>План ${plan}</span><strong>Факт ${fact}</strong>${track}</span></td>`
           }).join('')}</tr>`).join('')}</tbody>
           </table></div>`
         if (!report.totals) panelMessage(feedback, 'Добавьте строку «Итого», если нужны цели для всего магазина.')
@@ -255,12 +295,12 @@ function renderReport(container, onSave) {
         panelMessage(feedback, error.message, 'error')
       }
     }
-    save.disabled = !valid || working
+    save.disabled = !valid || working || version?.date !== dateInput.value
   }
 
   async function submitReport() {
-    if (working || !valid || !form.reportValidity()) return
-    const submitted = { date: dateInput.value, text: input.value }
+    if (working || !valid || version?.date !== dateInput.value || !form.reportValidity()) return
+    const submitted = { date: dateInput.value, text: input.value, revision: version.revision }
     working = true
     save.disabled = true
     input.readOnly = true
@@ -268,21 +308,31 @@ function renderReport(container, onSave) {
     panelMessage(feedback, 'Сохраняем показатели…')
     try {
       const result = await api('/report', { method: 'PUT', data: submitted })
+      version = result
+      versionLabel.textContent = `Сохранена версия ${result.revision}.`
       panelMessage(feedback, `Показатели за ${dateLabel(result.date)} сохранены. Цели обновлены на общем экране.`, 'success')
       onSave()
     } catch (error) {
       panelMessage(feedback, error.message, 'error')
+      if (error.status === 409) {
+        version = null
+        reload.hidden = false
+        versionLabel.textContent = 'Ваша вставка сохранена в этом окне.'
+      }
     } finally {
       working = false
-      save.disabled = !valid
+      save.disabled = !valid || !version
       input.readOnly = false
       dateInput.disabled = false
     }
   }
 
   input.addEventListener('input', previewReport)
+  dateInput.addEventListener('input', loadVersion)
+  reload.addEventListener('click', loadVersion)
   form.addEventListener('submit', event => { event.preventDefault(); void submitReport() })
   previewReport()
+  return (afterLogin = false) => { if (!version && (reload.hidden || afterLogin)) void loadVersion() }
 }
 
 const links = document.querySelectorAll('[data-page]')
@@ -297,6 +347,7 @@ function selectSection() {
   })
   if (selected === 'goals') void refreshGoals()
   if (selected === 'payroll') void refreshPayroll()
+  if (selected === 'report') openReport()
   window.scrollTo(0, 0)
 }
 
@@ -304,9 +355,31 @@ function selectSection() {
 const refreshGoals = renderGoals(document.querySelector('#goals'))
 const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
 const refreshRoster = renderSchedule(document.querySelector('#schedule'), { api, onSave: refreshGoals })
-renderReport(document.querySelector('#report'), () => {
+const openReport = renderReport(document.querySelector('#report'), () => {
   void refreshGoals()
   void refreshRoster()
 })
 window.addEventListener('hashchange', selectSection)
+login.addEventListener('cancel', event => event.preventDefault())
+login.querySelector('form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const form = event.currentTarget
+  const button = form.querySelector('button')
+  const status = form.querySelector('[data-login-status]')
+  button.disabled = true
+  try {
+    const session = await api('/login', { method: 'POST', data: { password: form.elements.password.value } })
+    localStorage.setItem(tokenKey, session.token)
+    token = session.token
+    form.reset()
+    status.textContent = ''
+    login.close()
+    void refreshRoster()
+    if (location.hash === '#report') openReport(true)
+    else selectSection()
+  } catch (error) {
+    status.textContent = error.message
+  } finally { button.disabled = false }
+})
+if (!token) login.showModal()
 selectSection()
