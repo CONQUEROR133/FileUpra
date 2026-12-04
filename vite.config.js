@@ -13,6 +13,16 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: './',
+    build: {
+      rolldownOptions: {
+        output: {
+          // The OCR worker derives this filename from the language code.
+          assetFileNames: asset => asset.names.includes('rus.traineddata.gz')
+            ? 'assets/ocr/[name][extname]'
+            : 'assets/[name]-[hash][extname]',
+        },
+      },
+    },
     server: { watch: { ignored: ['**/.data/**'] } },
     plugins: [VitePWA({
       injectRegister: 'script-defer',
@@ -24,6 +34,8 @@ export default defineConfig(({ mode }) => {
       },
       workbox: {
         globPatterns: ['**/*.{html,js,css,png,webmanifest}'],
+        // Load the large OCR runtime only when a screenshot is selected.
+        globIgnores: ['**/tesseract-core-*.wasm*.js'],
         navigateFallbackDenylist: [/\/api(?:\/|$)/],
         cleanupOutdatedCaches: true,
       },

@@ -1,4 +1,5 @@
 import { cleanText, daysInMonth, employeeKey, parseShift, today, validMonth } from './model.js'
+import { planScheduleImport } from './schedule-import.js'
 import { escapeHtml } from './view-utils.js'
 
 const drafts = new Map()
@@ -152,6 +153,15 @@ export function renderSchedule(screen, { api, onSave }) {
         </button>
         <button type="button" class="button button-danger schedule-reset" data-reset${schedule.rows.length || hasDraft ? '' : ' disabled'}>Сбросить график</button>
       </div>
+      <div class="schedule-import">
+        <label class="field">
+          <span>Заполнить по скриншоту</span>
+          <input type="file" data-import-image accept="image/png,image/jpeg,image/webp">
+        </label>
+        <p class="schedule-help">Выберите нужный месяц. На скриншоте должны быть ФИО и все числа месяца. Изображение остаётся в браузере.</p>
+        <p class="status" role="status" data-import-status></p>
+        <div data-import-preview></div>
+      </div>
       <p class="schedule-help">${reportDate ? `Список сотрудников из отчёта за ${reportDate}.` : 'Список сотрудников можно заполнить вручную или взять из отчёта за этот месяц.'}</p>
       ${schedule.rows.length ? renderTable(schedule.rows, schedule.month) : `
         <div class="empty-state">
@@ -184,6 +194,9 @@ export function renderSchedule(screen, { api, onSave }) {
       addRows([{ key, name }])
     })
 
+    editor.querySelector('[data-import-image]').addEventListener('change', event => {
+      void readScreenshot(event.currentTarget, schedule)
+    })
     editor.querySelector('[data-roster]').addEventListener('click', () => addRows(available))
     editor.querySelector('[data-save]').addEventListener('click', saveSchedule)
     editor.querySelector('[data-reset]').addEventListener('click', () => {
@@ -220,6 +233,88 @@ export function renderSchedule(screen, { api, onSave }) {
     }
     void persistSchedule(state, [], true)
   })
+
+  async function readScreenshot(input, state) {
+    const file = input.files[0]
+    if (!file) return
+    const status = editor.querySelector('[data-import-status]')
+    const preview = editor.querySelector('[data-import-preview]')
+    preview.replaceChildren()
+    const active = () => schedule === state && editor.contains(input)
+    input.disabled = true
+    status.dataset.state = ''
+    status.textContent = 'Готовлю распознавание…'
+    try {
+      const { recognizeSchedule } = await import('./schedule-import-ocr.js')
+      const result = await recognizeSchedule(file, state.month, message => {
+        if (active()) status.textContent = message
+      })
+      if (!active()) return
+      status.textContent = 'Проверьте ФИО, числа и часы. Незамеченные и пустые клетки не изменятся.'
+      renderImportPreview(preview, status, state, result)
+    } catch (error) {
+      if (!active()) return
+      status.dataset.state = 'error'
+      status.textContent = error.message || 'Не удалось прочитать скриншот.'
+    } finally {
+      if (active()) {
+        input.disabled = false
+        input.value = ''
+      }
+    }
+  }
+
+  function renderImportPreview(preview, status, state, { candidates, skipped }) {
+    preview.innerHTML = `
+      <form data-import-form>
+        <h4>Распознанные смены</h4>
+        ${skipped ? `<p>Пропущено неразборчивых ячеек: ${skipped}. Их можно заполнить вручную.</p>` : ''}
+        ${candidates.map(({ name, shifts }, index) => `
+          <fieldset>
+            <legend>Строка ${index + 1}</legend>
+            <label><input type="checkbox" name="include-${index}" checked> Импортировать строку</label>
+            <label class="field"><span>ФИО сотрудника</span>
+              <input name="name-${index}" type="text" maxlength="100" value="${escapeHtml(name)}">
+            </label>
+            <p>${shifts.map(({ day, value }) => `${day + 1}: ${escapeHtml(String(value).replace('.', ','))}`).join(' · ')}</p>
+          </fieldset>
+        `).join('')}
+        <p><label><input type="checkbox" name="overwrite"> Заменить уже заполненные смены</label></p>
+        <button type="submit" class="button button-primary">Перенести в черновик</button>
+        <button type="button" class="button" data-import-cancel>Отменить импорт</button>
+      </form>
+    `
+    preview.querySelector('[data-import-cancel]').addEventListener('click', () => {
+      preview.replaceChildren()
+      status.textContent = 'Импорт отменён. График не изменился.'
+    })
+    preview.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault()
+      if (schedule !== state || state.saving) return
+      const form = event.currentTarget
+      const picked = candidates.flatMap((candidate, i) => form.elements[`include-${i}`].checked
+        ? [{ ...candidate, name: cleanText(form.elements[`name-${i}`].value) }] : [])
+      const keys = new Set(picked.map(row => employeeKey(row.name)))
+      if (!picked.length || keys.has('') || keys.size !== picked.length) {
+        status.dataset.state = 'error'
+        status.textContent = 'Выберите хотя бы одну строку и укажите разные ФИО.'
+        return
+      }
+      const overwrite = form.elements.overwrite.checked
+      const { rows, applied, conflicts } = planScheduleImport(state.rows, picked, state.month, overwrite)
+      if (!applied) {
+        status.dataset.state = ''
+        status.textContent = conflicts ? 'Новые смены не найдены. Заполненные клетки оставлены без изменений.' : 'Эти смены уже есть в графике.'
+        return
+      }
+      state.rows = rows
+      markDraft()
+      renderEditor(`В черновик перенесено смен: ${applied}.${conflicts ? (
+        overwrite ? ` Заменено заполненных клеток: ${conflicts}.` : ` Заполненных клеток оставлено без изменений: ${conflicts}.`
+      ) : ''} Проверьте таблицу и нажмите «Сохранить график».`)
+      editor.querySelector('[data-save]').focus()
+    })
+  }
 
   function addRows(rows) {
     const length = daysInMonth(schedule.month)

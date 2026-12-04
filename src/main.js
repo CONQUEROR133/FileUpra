@@ -208,7 +208,7 @@ function renderReport(container, onSave) {
     <header class="screen-head">
       <div class="screen-title">
         <h2 class="section-heading" id="report-section-title">План и факт</h2>
-        <p class="lede">Скопируйте весь отчёт магазина, включая сотрудников и строку «Итого», и вставьте его одним блоком.</p>
+        <p class="lede">Вставьте отчёт магазина целиком, со строками сотрудников и «Итого». Форматирование не нужно, но порядок и границы столбцов должны сохраниться.</p>
       </div>
     </header>
     <div class="report-layout">
@@ -216,7 +216,8 @@ function renderReport(container, onSave) {
         <header class="panel-head"><h3 id="report-title">Вставка отчёта магазина</h3></header>
         <form class="input-panel" data-report>
           <label class="field"><span>Дата показателей</span><input name="date" type="date" value="${today()}" required></label>
-          <label class="field paste-field"><span>Отчёт из программы</span><textarea name="report" spellcheck="false" placeholder="Вставьте весь отчёт с помощью Ctrl+V" required></textarea></label>
+          <label class="field paste-field"><span>Отчёт из программы</span><textarea name="report" spellcheck="false" placeholder="Вставьте отчёт обычным текстом" aria-describedby="report-paste-help" required></textarea></label>
+          <p class="table-note" id="report-paste-help">Подойдут табы, «;» или «|». Если столбцы разделены пробелами, оставьте не меньше двух пробелов между ними, а пустые ячейки обозначьте «—». Проверьте суммы перед сохранением.</p>
           <div class="form-actions"><button class="button button-primary" type="submit" disabled>Сохранить показатели</button></div>
           <p role="status" data-version></p>
           <button type="button" class="button button-quiet" data-reload-version hidden>Загрузить текущую версию</button>
