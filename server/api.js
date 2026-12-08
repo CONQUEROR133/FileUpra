@@ -43,8 +43,9 @@ async function readBody(request) {
   }
 }
 
-export function createApi(env) {
-  const { db, close } = openDatabase(env)
+export function createApi(env, { publicDemo = false, release } = {}) {
+  const { db, close } = openDatabase(env, { ephemeral: publicDemo })
+  const failedLogins = new Map()
   const sessions = new Map()
 
   const findReport = db.prepare('SELECT * FROM report WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 1')
@@ -79,6 +80,9 @@ export function createApi(env) {
 
     const origin = request.headers.origin
     try {
+      if (Boolean(remoteAccess?.publicDemo) !== publicDemo) {
+        throw new RequestError(403, 'Режим доступа не соответствует базе данных.')
+      }
       if (origin) {
         const allowed = remoteAccess
           ? origin === remoteAccess.origin
@@ -89,7 +93,7 @@ export function createApi(env) {
         response.setHeader('Access-Control-Allow-Origin', origin)
         response.setHeader('Vary', 'Origin')
       }
-      if (remoteAccess && remoteAccess.publicDemo !== true && request.headers['tailscale-user-login'] !== remoteAccess.login) {
+      if (remoteAccess && remoteAccess.publicDemo !== true && (!remoteAccess.login || request.headers['tailscale-user-login'] !== remoteAccess.login)) {
         throw new RequestError(403, 'Подключитесь к Tailscale с учётной записью, которой открыт доступ к УПРА.')
       }
       if (request.method === 'OPTIONS') {
@@ -104,8 +108,20 @@ export function createApi(env) {
       const action = `${request.method} ${url.pathname}`
       if (action === 'POST /api/login') {
         const body = await readBody(request)
-        if (body?.password !== (env.FILEUPRA_PASSWORD || '4')) throw new RequestError(401, 'Неверный пароль.')
         const now = Date.now()
+        const client = remoteAccess?.login || request.socket.remoteAddress
+        for (const [key, attempt] of failedLogins) if (attempt.until <= now) failedLogins.delete(key)
+        const attempt = failedLogins.get(client) ?? { count: 0, until: now + 60_000 }
+        if (attempt.count >= 5) {
+          response.setHeader('Retry-After', String(Math.ceil((attempt.until - now) / 1000)))
+          throw new RequestError(429, 'Слишком много попыток. Подождите минуту и попробуйте снова.')
+        }
+        if (body?.password !== (env.FILEUPRA_PASSWORD || '4')) {
+          attempt.count++
+          failedLogins.set(client, attempt)
+          throw new RequestError(401, 'Неверный пароль.')
+        }
+        failedLogins.delete(client)
         for (const [token, expiry] of sessions) if (expiry <= now) sessions.delete(token)
         const token = randomBytes(32).toString('base64url')
         sessions.set(token, now + 30 * 86_400_000)
@@ -113,6 +129,14 @@ export function createApi(env) {
       }
       const token = /^Bearer ([\w-]+)$/.exec(request.headers.authorization ?? '')?.[1]
       if (!(sessions.get(token) > Date.now())) throw new RequestError(401, 'Введите пароль для входа.')
+      if (release) {
+        response.setHeader('X-FileUpra-Release', release)
+        response.setHeader('Access-Control-Expose-Headers', 'X-FileUpra-Release')
+      }
+      if (action === 'POST /api/logout') {
+        sessions.delete(token)
+        return respond(response, { signedOut: true })
+      }
       if (action === 'GET /api/goals') {
         const date = url.searchParams.get('date') || today()
         if (!validDate(date)) throw new RequestError(400, 'Выберите корректную дату.')

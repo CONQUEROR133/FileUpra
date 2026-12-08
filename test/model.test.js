@@ -98,6 +98,38 @@ test('различает отрицательный факт, пустую яч�
   assert.equal(balances.services, 100)
 })
 
+test('вставка из 1С сохраняет разбивку и чеки за каждым продавцом отдельно от итогов', () => {
+  const row = fields => Object.assign(Array(31).fill(''), fields)
+  const header = row({ 0: 'Магазин', 1: 'Продавец', 21: 'Услуги', 25: 'Страховки', 29: 'Итого', 30: 'Премия итог' })
+  const sellerRow = row({ 0: 'Магазин А', 1: sellerName, 2: 'Продавец', 6: '950', 10: '750',
+    21: '500', 22: '150', 23: '30', 24: '75', 25: '250', 26: '50', 29: '600', 30: '45' })
+  const check = row({ 0: 'Чек ККМ А001 от 02.12.2026 10:11:12', 6: '300', 10: '250', 18: '50', 22: '0', 26: '50' })
+  const total = row({ 0: 'Итого', 6: '1100', 22: '150', 26: '50' })
+  const second = [...sellerRow]
+  second[1] = 'Другой продавец'
+  const tsv = rows => rows.map(cells => ['', ...cells].join('\t')).join('\r\n')
+  const rows = [header, sellerRow, check, second, check, total]
+  for (const text of [tsv(rows), tsv(rows.slice(1))]) {
+    const report = parseReport(text)
+    assert.equal(report.employees.length, 2)
+    for (const person of report.employees) {
+      assert.deepEqual(person.receipts, [{ label: check[0], facts: {
+        turnover: 300, base: 250, accessories: null, services: 50, serviceWork: 0, insurance: 50,
+      } }])
+      assert.deepEqual(person.metrics.serviceWork, { plan: 500, fact: 150 })
+      assert.equal(person.payroll.actual.serviceWork, 30)
+      assert.equal(person.payroll.forecast.serviceWork, 75)
+      assert.equal(person.payroll.total, 600)
+      assert.equal(person.payroll.bonus, 45)
+      assert.deepEqual(person.payroll.hours, [])
+    }
+    assert.equal(report.totals.turnover.fact, 1100)
+    assert.equal(report.totals.insurance.fact, 50)
+  }
+  assert.throws(() => parseReport(tsv([header, check, sellerRow])), /чек вместе со строкой сотрудника/)
+  assert.throws(() => parseReport(tsv([header, sellerRow, total, check])), /чек вместе со строкой сотрудника/)
+})
+
 test('останавливает сохранение обрезанной, дублированной или ошибочной строки', () => {
   assert.throws(() => parseReport(seller.split('\t').slice(0, 18).join('\t')), /Строка 1.*целиком/)
   assert.throws(() => parseReport(`${seller}\n${seller.replace('Алёна', 'АЛЕНА')}`), /встречается дважды/)
@@ -132,6 +164,14 @@ test('различает отсутствие графика и отсутств
   assert.deepEqual(absent, { name: sellerName, shiftToday: null, remaining: null, status: 'missing-schedule', values: null })
   assert.deepEqual(noShifts, { name: sellerName, shiftToday: false, remaining: 0, status: 'no-shifts', values: null })
   assert.equal(parseShift('!'), '!')
+})
+
+test('смена 10М сохраняет отметку и учитывается при расчёте целей', () => {
+  const schedule = scheduleFor('2026-12', [[30, '10м'], [31, 8]])
+  assert.equal(schedule.rows[0].days[29], '10М')
+  const goal = calculateGoals(parseReport(seller), schedule, '2026-12-30').employees[0]
+  assert.equal(goal.shiftToday, true)
+  assert.equal(goal.remaining, 2)
 })
 
 test('сохранённый график определяет состав целей и после полного сброса', () => {

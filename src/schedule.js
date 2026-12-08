@@ -1,4 +1,5 @@
-import { cleanText, daysInMonth, employeeKey, parseShift, today, validMonth } from './model.js'
+import { cleanText, daysInMonth, employeeKey, parseShift, shiftHours, today, validMonth } from './model.js'
+import { reviewScheduleImage } from './schedule-image-review.js'
 import { escapeHtml } from './view-utils.js'
 
 const drafts = new Map()
@@ -23,8 +24,8 @@ function shiftTotals(days) {
   let hours = 0
   for (const day of days) {
     try {
-      const value = parseShift(day)
-      if (typeof value === 'number') {
+      const value = shiftHours(parseShift(day))
+      if (value !== null) {
         shifts += 1
         hours += value
       }
@@ -79,7 +80,7 @@ function renderTable(rows, month) {
   `
 }
 
-export function renderSchedule(screen, { api, onSave }) {
+export function renderSchedule(screen, { api }) {
   screen.innerHTML = `
     <header class="screen-head">
       <div>
@@ -95,7 +96,7 @@ export function renderSchedule(screen, { api, onSave }) {
     <section class="panel" aria-labelledby="schedule-title">
       <div class="panel-head">
         <h3 id="schedule-title">Сотрудники и смены</h3>
-        <p>Введите часы работы или отметку О, Б, !. Выходные оставьте пустыми.</p>
+        <p>Введите смены вручную, загрузите скриншот или вставьте его через Ctrl+V. Выходные оставьте пустыми.</p>
       </div>
       <div class="schedule-editor" data-editor></div>
     </section>
@@ -150,6 +151,8 @@ export function renderSchedule(screen, { api, onSave }) {
         <button type="button" class="button" data-roster${available.length ? '' : ' disabled'}>
           Добавить из отчёта${available.length ? ` (${available.length})` : ''}
         </button>
+        <button type="button" class="button" data-import-image>Загрузить скриншот</button>
+        <input type="file" accept="image/png,image/jpeg,image/webp" data-image-file hidden>
         <button type="button" class="button button-danger schedule-reset" data-reset${schedule.rows.length || hasDraft ? '' : ' disabled'}>Сбросить график</button>
       </div>
       <p class="schedule-help">${reportDate ? `Список сотрудников из отчёта за ${reportDate}.` : 'Список сотрудников можно заполнить вручную или взять из отчёта за этот месяц.'}</p>
@@ -185,6 +188,13 @@ export function renderSchedule(screen, { api, onSave }) {
     })
 
     editor.querySelector('[data-roster]').addEventListener('click', () => addRows(available))
+    const fileInput = editor.querySelector('[data-image-file]')
+    editor.querySelector('[data-import-image]').addEventListener('click', () => fileInput.click())
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files[0]
+      fileInput.value = ''
+      if (file) void importImage(file)
+    })
     editor.querySelector('[data-save]').addEventListener('click', saveSchedule)
     editor.querySelector('[data-reset]').addEventListener('click', () => {
       scheduleToReset = schedule
@@ -209,6 +219,38 @@ export function renderSchedule(screen, { api, onSave }) {
       })
     }
   }
+
+  let importing = false
+  async function importImage(file) {
+    if (importing || !schedule || schedule.saving) return
+    const state = schedule
+    importing = true
+    try {
+      const names = [...new Set([...state.rows, ...state.roster].map(row => row.name))]
+      const rows = await reviewScheduleImage(file, state.month, names)
+      if (!rows || state !== schedule || state.saving) return
+      const imported = new Map(rows.map(row => [employeeKey(row.name), row]))
+      state.rows = state.rows.map(row => {
+        const update = imported.get(row.key)
+        if (!update) return row
+        imported.delete(row.key)
+        return { ...row, days: update.days }
+      })
+      for (const [key, row] of imported) state.rows.push({ ...row, key })
+      markDraft()
+      renderEditor(`Из скриншота перенесено строк: ${rows.length}. Нажмите «Сохранить график», чтобы применить изменения.`)
+    } finally { importing = false }
+  }
+
+  document.addEventListener('paste', event => {
+    if (screen.hidden || document.querySelector('dialog[open]') || !schedule || schedule.saving) return
+    const item = Array.from(event.clipboardData?.items ?? []).find(item => item.type.startsWith('image/'))
+    const file = item?.getAsFile()
+    if (file) {
+      event.preventDefault()
+      void importImage(file)
+    }
+  })
 
   resetDialog.addEventListener('close', () => {
     const state = scheduleToReset
@@ -296,7 +338,6 @@ export function renderSchedule(screen, { api, onSave }) {
       state.rows = saved.rows
       drafts.delete(state.month)
       if (schedule === state) renderEditor(resetting ? 'График сброшен.' : 'График сохранён.', 'success')
-      onSave()
     } catch (error) {
       if (schedule !== state) return
       setStatus(error.message, 'error')
@@ -348,6 +389,5 @@ export function renderSchedule(screen, { api, onSave }) {
     void loadMonth(selectedMonth)
   })
 
-  void loadMonth(selectedMonth)
   return () => loadMonth(selectedMonth)
 }

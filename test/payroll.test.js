@@ -30,6 +30,27 @@ db.close()
 settings.shiftForecastKey = employeeKey(sellers[4][1])
 const calculatePayroll = (report, schedule, date) => compute(report, schedule, date, settings)
 
+test('двум продавцам с одним именем соответствуют разные ключи и выплаты после перестановки строк', () => {
+  const first = [...sellers[0]]
+  const second = [...sellers[1]]
+  first[1] = 'Первый Алексей'
+  second[1] = 'Второй Алексей'
+  second[28] = 900
+  const payments = people => {
+    const report = parseReport([supervisor, ...people, total].map(row => row.join('\t')).join('\n'))
+    const { rows } = calculatePayroll(report, null, date)
+    return new Map(rows.map(row => [row.key, { name: row.name, actual: row.payment.actual }]))
+  }
+  const original = payments([first, second])
+  const reordered = payments([second, first])
+  assert.deepEqual(original, reordered)
+  const sellerA = original.get(`seller:${employeeKey(first[1])}`)
+  const sellerB = original.get(`seller:${employeeKey(second[1])}`)
+  assert.equal(sellerA.name, first[1])
+  assert.equal(sellerB.name, second[1])
+  assert.notEqual(sellerA.actual, sellerB.actual)
+})
+
 test('прогноз по сменам привязан к сотруднику и дате отчёта после перестановки строк', () => {
   const report = parseReport([supervisor, ...sellers.toReversed(), total].map(row => row.join('\t')).join('\n'))
   report.date = '2028-02-02'

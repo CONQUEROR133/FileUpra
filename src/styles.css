@@ -337,6 +337,12 @@ h3 {
   font-variant-numeric: tabular-nums;
 }
 
+.receipt-details summary {
+  padding: .75rem 1rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
 .data-table :is(th, td) {
   padding: 0.75rem 1rem;
   border-block-end: 1px solid var(--hairline);
@@ -747,6 +753,48 @@ h3 {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.6rem;
+}
+
+.image-dialog {
+  width: min(94rem, calc(100vw - 1.5rem));
+  max-height: 92vh;
+  border-color: var(--rule);
+  border-radius: .75rem;
+}
+
+.image-dialog details {
+  margin-bottom: 1rem;
+}
+
+.image-dialog summary {
+  cursor: pointer;
+  color: var(--focus);
+}
+
+.image-dialog img {
+  display: block;
+  max-width: 100%;
+  margin-block: .6rem;
+}
+
+.image-review-table .schedule-person {
+  min-width: min(17rem, 42vw);
+  width: min(17rem, 42vw);
+}
+
+.image-name {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+
+.image-name input[data-name] {
+  width: 100%;
+}
+
+.image-dialog [aria-invalid="true"], .image-dialog .hours-mismatch {
+  background: #fff1dd;
+  border-color: var(--negative);
 }
 
 @media (max-width: 45.6rem) {

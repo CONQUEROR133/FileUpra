@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { chromium } from 'playwright'
+import { verifyScheduleImage } from './test-schedule-image.mjs'
+
+const data = await mkdtemp(join(tmpdir(), 'fileupra-browser-'))
+const server = spawn(process.execPath, ['server/index.js'], {
+  env: { ...process.env, HOST: '127.0.0.1', PORT: '0', FILEUPRA_DATA_DIR: data,
+    FILEUPRA_BACKUP_DIR: join(data, 'backups'), FILEUPRA_REMOTE_PORT: '', FILEUPRA_PASSWORD: '4' },
+  stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true,
+})
+const stopped = once(server, 'exit')
+const output = createInterface({ input: server.stdout })
+let browser
+try {
+  const [line] = await Promise.race([
+    once(output, 'line', { signal: AbortSignal.timeout(15000) }),
+    stopped.then(() => { throw new Error('Сервер завершился до запуска браузера') }),
+  ])
+  const base = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]
+  assert.ok(base, line)
+  browser = await chromium.launch({ executablePath: process.env.FILEUPRA_TEST_CHROMIUM || undefined })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await context.route(/^https?:\/\//, route => {
+    if (new URL(route.request().url()).origin === base) return route.continue()
+    return route.abort('blockedbyclient')
+  })
+  const page = await context.newPage()
+  const errors = []
+  const beforeLogin = []
+  page.on('pageerror', error => errors.push(error.message))
+  function recordRequest(req) {
+    if (new URL(req.url()).pathname.startsWith('/api/')) beforeLogin.push(req.url())
+  }
+  page.on('request', recordRequest)
+  await page.goto(base, { waitUntil: 'networkidle' })
+  assert.equal(await page.locator('#login').isVisible(), true)
+  assert.deepEqual(beforeLogin, [])
+  page.off('request', recordRequest)
+  await page.locator('#login input').fill('4')
+  await page.locator('#login button').click()
+  await page.locator('#login').waitFor({ state: 'hidden' })
+  await page.locator('[data-page=report]').click()
+  function reportRow(name, fact, total = false) {
+    const cells = Array(48).fill('')
+    Object.assign(cells, { 0: total ? 'Итого' : 'Тест', 1: name, 2: total ? '' : 'Продавец',
+      3: '176', 4: '1', 5: '10000000', 6: fact, 13: '200', 14: '100', 17: '220', 18: '200' })
+    return cells.join('\t')
+  }
+  const names = ['Тестов Алексей', 'Другов Алексей']
+  await page.locator('textarea[name=report]').fill([
+    reportRow(names[0], '7000000'), reportRow(names[1], '9000000'), reportRow('', '16000000', true),
+  ].join('\n'))
+  const written = page.waitForResponse(r => r.url().endsWith('/api/report') && r.request().method() === 'PUT')
+  await page.locator('[data-report] button[type=submit]').click()
+  assert.equal((await written).status(), 200)
+  await page.locator('[data-page=payroll]').click()
+  const employees = page.locator('[data-payroll-person]')
+  await employees.selectOption({ label: names[1] })
+  const summary = await page.locator('[data-salary-summary]').innerText()
+  const oldSelect = await employees.elementHandle()
+  await page.locator('[data-payroll-refresh]').click()
+  await page.waitForFunction(select => !select.isConnected, oldSelect)
+  assert.equal(await employees.locator('option:checked').innerText(), names[1])
+  assert.equal(await page.locator('[data-salary-summary]').innerText(), summary)
+  await page.locator('[data-page=schedule]').click()
+  await page.locator('[data-add] input').fill(names[0])
+  await page.locator('[data-add] input').press('Enter')
+  await page.locator('.shift-input').first().fill('8')
+  await page.locator('[data-save]').click()
+  await page.getByText('График сохранён.', { exact: true }).waitFor()
+  await page.reload()
+  await page.waitForFunction(() => document.querySelector('.shift-input')?.value === '8')
+  await verifyScheduleImage(page)
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await context.setOffline(true)
+  await page.reload()
+  assert.equal(await page.locator('[data-page=schedule]').isVisible(), true)
+  await context.setOffline(false)
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click()
+  await page.locator('#login').waitFor()
+  await page.reload()
+  assert.equal(await page.locator('#login').isVisible(), true)
+  assert.deepEqual(errors, [])
+  console.log('Вход, отчёт, выбор тёзки, график, офлайн и выход прошли проверку.')
+} finally {
+  await browser?.close()
+  output.close()
+  server.kill()
+  await stopped
+  await rm(data, { recursive: true, force: true })
+}

@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
     <link rel="icon" href="data:," />
     <meta name="theme-color" content="#3556a9" />
     <title>Сайт Упра</title>
@@ -33,6 +34,7 @@
               <span class="rail-label">График</span>
             </a>
           </nav>
+        <button type="button" class="button button-quiet" data-logout hidden>Выйти</button>
       </header>
       <div class="workspace">
         <main class="screen">
@@ -43,7 +45,7 @@
         </main>
       </div>
     </div>
-    <footer class='credit'>Сделал фанат Артёма Титова</footer>
+    <footer class="credit">Сделал фанат Артёма Титова · Клиент <span data-client-release></span> · API <span data-api-release>—</span></footer>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

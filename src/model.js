@@ -5,7 +5,10 @@ export const targets = [
   { key: 'turnover120', label: 'Оборот', level: '120%' },
 ]
 
-const reportColumns = { turnover: [5, 6], accessories: [13, 14], services: [17, 18] }
+const legacyColumns = { turnover: 5, accessories: 13, services: 17 }
+const summaryColumns = { turnover: 5, base: 9, accessories: 13, services: 17 }
+const detailedColumns = { ...summaryColumns, serviceWork: 21, insurance: 25 }
+const receiptLabel = /^чек\s+ккм\s+/iu
 const decimal = /^[+−-]?\d+(?:[,.]\d+)?$/
 const storeCalendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow', dateStyle: 'short' })
 
@@ -63,22 +66,18 @@ function amount(cell, row, column) {
   return number
 }
 
-function metrics(cells, row, offset) {
-  if (cells.length < 19 + offset) {
+function metrics(cells, row, offset, columns) {
+  if (cells.length < Math.max(...Object.values(columns)) + 2 + offset) {
     throw new Error(`Строка ${row}. Скопируйте строку из программы целиком, включая колонки сервисов.`)
   }
-  return Object.fromEntries(Object.entries(reportColumns).map(([key, [plan, fact]]) => [key, {
+  return Object.fromEntries(Object.entries(columns).map(([key, plan]) => [key, {
     plan: amount(cells[plan + offset], row, plan + offset + 1),
-    fact: amount(cells[fact + offset], row, fact + offset + 1),
+    fact: amount(cells[plan + offset + 1], row, plan + offset + 2),
   }]))
 }
 
-function reportRates(cells, offset) {
-  return {
-    turnover: reportNumber(cells[7 + offset]),
-    accessories: reportNumber(cells[15 + offset]),
-    services: reportNumber(cells[19 + offset]),
-  }
+function reportRates(cells, offset, columns) {
+  return Object.fromEntries(Object.entries(columns).map(([key, plan]) => [key, reportNumber(cells[plan + offset + 2])]))
 }
 
 function clipboardCells(line) {
@@ -96,25 +95,62 @@ function headingRow(cells) {
     (labels[0] === 'персональный план' && labels[1] === 'факт продаж')
 }
 
+function reportLayout(rows) {
+  const header = rows.find(cells => cells.some((label, i) =>
+    /^магазин$/iu.test(label) && /^продавец$/iu.test(cells[i + 1])))
+  const receipt = rows.find(cells => receiptLabel.test(cells.find(Boolean) ?? ''))
+  const firstEmployee = rows.find(cells => !headingRow(cells) && !receiptLabel.test(cells.find(Boolean) ?? ''))
+  // При выделении листа целиком Excel включает пустой столбец слева от магазина.
+  const first = firstEmployee?.findIndex(Boolean) ?? -1
+  const anchor = header ?? receipt
+  let margin = anchor?.findIndex(Boolean) ?? 0
+  if (!anchor && first > 0 && firstEmployee[first + 2] && reportNumber(firstEmployee[first + 2]) === null) margin = first
+  const width = (firstEmployee?.length ?? 0) - margin
+  if (receipt || header?.some(label => /^страховки$/iu.test(label))) {
+    return { margin, width, columns: detailedColumns, payoutColumn: 29 }
+  }
+  if (width === 23 || /^премия итог$/iu.test(header?.[margin + 22])) {
+    return { margin, width, columns: summaryColumns, payoutColumn: 21 }
+  }
+  return { margin, width, columns: legacyColumns, payoutColumn: null }
+}
+
 export function parseReport(text) {
+  const rows = text.split(/\r\n|\n|\r/).map(clipboardCells)
+  const { margin, width, columns, payoutColumn } = reportLayout(rows)
   const employees = []
   const seen = new Set()
   let store = ''
   let totals = null
   let storeRates = null
+  let storeForecast = null
+  let currentEmployee = null
 
-  for (const [index, line] of text.split(/\r\n|\n|\r/).entries()) {
-    const cells = clipboardCells(line)
+  for (const [index, raw] of rows.entries()) {
+    const cells = raw.slice(margin)
     const [storeCell = '', name = '', role = ''] = cells
     if (headingRow(cells)) continue
+
+    if (receiptLabel.test(storeCell)) {
+      if (!currentEmployee) throw new Error(`Строка ${index + 1}. Скопируйте чек вместе со строкой сотрудника.`)
+      const offset = cells.length === width - 2 ? -2 : 0 // Объединённые первые три ячейки чека.
+      const facts = Object.fromEntries(Object.entries(columns).map(([key, plan]) => {
+        const fact = plan + offset + 1
+        return [key, amount(cells[fact], index + 1, fact + margin + 1)]
+      }))
+      currentEmployee.receipts.push({ label: storeCell, facts })
+      continue
+    }
 
     const totalRow = /^итого(?:$|\s|:)/iu.test(storeCell || name)
     if (totalRow) {
       if (totals) throw new Error('Вставьте один отчёт магазина с одной строкой «Итого».')
       // При копировании из таблицы объединённая ячейка «Итого» может занимать одно поле вместо трёх.
       const offset = decimal.test(name.replace(/\s/gu, '')) && !role ? -2 : 0
-      totals = metrics(cells, index + 1, offset)
-      storeRates = reportRates(cells, offset)
+      totals = metrics(cells, index + 1, offset, columns)
+      storeRates = reportRates(cells, offset, columns)
+      storeForecast = reportRates(cells, offset + 1, columns)
+      currentEmployee = null
       continue
     }
 
@@ -129,30 +165,45 @@ export function parseReport(text) {
     seen.add(key)
 
     const manager = /^(?:управляющ|упр(?:[.\s]|$))/iu.test(role)
-    employees.push({
-      name, key, role, manager, metrics: metrics(cells, index + 1, 0),
+    currentEmployee = {
+      name, key, role, manager, metrics: metrics(cells, index + 1, 0, columns),
+      ...(columns === detailedColumns && { receipts: [] }),
       payroll: {
         plannedHours: reportNumber(cells[3]),
         coefficient: reportNumber(cells[4]),
-        actual: reportRates(cells, 0),
-        forecast: reportRates(cells, 1),
-        hours: [28, 29, 30].map(column => reportNumber(cells[column])),
+        actual: reportRates(cells, 0, columns),
+        forecast: reportRates(cells, 1, columns),
+        ...(columns !== legacyColumns && {
+          total: reportNumber(cells[payoutColumn]), bonus: reportNumber(cells[payoutColumn + 1]),
+        }),
+        hours: columns === legacyColumns ? [28, 29, 30].map(column => reportNumber(cells[column])) : [],
       },
-    })
+    }
+    employees.push(currentEmployee)
   }
 
   if (!employees.some(employee => !employee.manager)) throw new Error('Во вставке нет строк продавцов.')
-  return { store, employees, totals, storeRates }
+  return { store, employees, totals, storeRates, storeForecast }
 }
 
 export function parseShift(value) {
   const text = cleanText(String(value ?? '')).toUpperCase()
   if (text === '' || text === 'О' || text === 'Б' || text === '!') return text
+  if (/^10\s*[МM]$/u.test(text)) return '10М'
   const hours = Number(text.replace(',', '.'))
   if (!/^\d+(?:[.,]\d+)?$/.test(text) || !Number.isFinite(hours) || hours > 24) {
-    throw new Error('Укажите часы от 0 до 24 или отметку О, Б, !.')
+    throw new Error('Укажите часы от 0 до 24 или отметку 10М, О, Б, !.')
   }
   return hours
+}
+
+export function shiftHours(value) {
+  if (value === '10М') return 10
+  return Number.isFinite(value) ? value : null
+}
+
+export function isWorkShift(value) {
+  return shiftHours(value) !== null
 }
 
 function calculateTargets(metrics, remaining = 1) {
@@ -177,9 +228,9 @@ export function calculateGoals(report, schedule, date) {
     return !employee.manager && (!hasSavedSchedule || scheduleByName.has(employee.key))
   }).map(({ key, name, metrics }) => {
     const days = scheduleByName.get(key)
-    const shiftToday = days ? typeof days[day - 1] === 'number' : null
+    const shiftToday = days ? isWorkShift(days[day - 1]) : null
     const remaining = days && day > 1
-      ? days.slice(day - 1, monthLength).filter(value => typeof value === 'number').length
+      ? days.slice(day - 1, monthLength).filter(isWorkShift).length
       : null
     const status = !days ? 'missing-schedule' : day === 1 ? 'day-one' : remaining === 0 ? 'no-shifts' : 'ready'
     return { name, shiftToday, remaining, status, values: status === 'ready' ? calculateTargets(metrics, remaining) : null }

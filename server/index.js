@@ -2,10 +2,15 @@ import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve, sep } from 'node:path'
 import { createApi } from './api.js'
+import { installedRelease } from './release.js'
 
 const directory = resolve('dist')
 if (!existsSync(join(directory, 'index.html'))) throw new Error('Сначала выполните pnpm build.')
 
+const localHost = process.env.HOST || '127.0.0.1'
+if (!['127.0.0.1', '::1', 'localhost'].includes(localHost)) {
+  throw new Error('Рабочая база доступна через loopback. Для удалённого доступа настройте Tailscale Serve.')
+}
 const localPort = Number(process.env.PORT || 8080)
 const remotePort = Number(process.env.FILEUPRA_REMOTE_PORT || 0)
 let remoteAccess
@@ -30,7 +35,8 @@ const types = new Map([
   ['.webmanifest', 'application/manifest+json'],
 ])
 
-const api = createApi(process.env)
+const release = installedRelease(process.cwd())
+const api = createApi(process.env, { release })
 const server = createServer((request, response) => {
   void api.handle(request, response, () => {
     let pathname
@@ -62,16 +68,20 @@ function closeApi() {
 }
 
 server.once('close', closeApi)
-server.listen(localPort, process.env.HOST || '127.0.0.1', () => {
+server.listen(localPort, localHost, () => {
   const { address, port } = server.address()
   console.log(`УПРА: http://${address}:${port}`)
 })
 
 if (remoteAccess) {
+  const remoteApi = remoteAccess.publicDemo ? createApi({}, { publicDemo: true, release }) : api
   const remoteServer = createServer((request, response) => {
-    void api.handle(request, response, () => response.writeHead(404).end(), remoteAccess)
+    void remoteApi.handle(request, response, () => response.writeHead(404).end(), remoteAccess)
   })
-  remoteServer.once('close', closeApi)
+  remoteServer.once('close', () => {
+    if (remoteApi !== api) remoteApi.close()
+    closeApi()
+  })
   remoteServer.listen(remotePort, '127.0.0.1', () => {
     console.log(`API для Tailscale Serve: http://127.0.0.1:${remotePort}/api/`)
   })

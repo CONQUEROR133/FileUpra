@@ -9,11 +9,40 @@ const apiBase = `${remoteApi}/api`
 const login = document.querySelector('#login')
 const tokenKey = `fileupra-session:${apiBase}`
 let token = localStorage.getItem(tokenKey)
+const logout = document.querySelector('[data-logout]')
+document.querySelector('[data-client-release]').textContent = __FILEUPRA_CLIENT_RELEASE__
+const apiRelease = document.querySelector('[data-api-release]')
+
+function clearSession() {
+  if (localStorage.getItem(tokenKey) === token) localStorage.removeItem(tokenKey)
+  token = null
+  location.reload()
+}
+
+window.addEventListener('storage', event => {
+  if ((event.key === tokenKey || event.key === null) && localStorage.getItem(tokenKey) !== token) location.reload()
+})
 const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0, maximumFractionDigits: 0 })
 const detailCurrency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
 const fullDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' })
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const employeeTargets = targets.filter(({ key }) => key !== 'turnover120')
+const reportCategories = [
+  employeeTargets[0], { key: 'base', label: 'Основа' }, ...employeeTargets.slice(1),
+  { key: 'serviceWork', label: 'Услуги' }, { key: 'insurance', label: 'Страховки' },
+]
+
+function receiptDetails(employees, categories) {
+  return employees.filter(person => person.receipts?.length).map(person => `
+    <details class="receipt-details">
+      <summary>${escapeHtml(person.name)} · строк чеков: ${person.receipts.length}</summary>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th scope="col">Чек ККМ</th>${categories.map(({ label }) => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+        <tbody>${person.receipts.map(({ label, facts }) => `<tr><th scope="row">${escapeHtml(label)}</th>
+          ${categories.map(({ key }) => `<td>${Number.isFinite(facts[key]) ? detailCurrency.format(facts[key]) : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
+      </table></div>
+    </details>`).join('')
+}
 
 function dateLabel(date, format = shortDate) {
   return format.format(new Date(`${date}T00:00:00Z`))
@@ -42,11 +71,12 @@ async function api(path, { method = 'GET', data, signal } = {}) {
     throw new Error(unavailable)
   }
   const result = await response.json()
+  if (response.ok && sentToken && path !== '/login') {
+    apiRelease.textContent = response.headers.get('X-FileUpra-Release') || 'версия неизвестна'
+  }
   if (!response.ok) {
     if (response.status === 401 && path !== '/login' && sentToken === token) {
-      localStorage.removeItem(tokenKey)
-      token = null
-      if (!login.open) login.showModal()
+      clearSession()
     }
     const error = new Error(result.error || 'Не удалось получить данные.')
     error.status = response.status
@@ -197,18 +227,18 @@ function renderGoals(container) {
   filter.addEventListener('change', drawTeam)
   container.querySelector('[data-refresh]').addEventListener('click', () => void refresh())
   setInterval(() => {
-    if (!document.hidden && !container.hidden) void refresh(true)
+    if (token && !document.hidden && !container.hidden) void refresh(true)
   }, 5000)
 
   return refresh
 }
 
-function renderReport(container, onSave) {
+function renderReport(container) {
   container.innerHTML = `
     <header class="screen-head">
       <div class="screen-title">
         <h2 class="section-heading" id="report-section-title">План и факт</h2>
-        <p class="lede">Скопируйте весь отчёт магазина, включая сотрудников и строку «Итого», и вставьте его одним блоком.</p>
+        <p class="lede">Скопируйте отчёт из 1С вместе с заголовками и строкой «Итого». Можно вставить сводку или полный отчёт с чеками.</p>
       </div>
     </header>
     <div class="report-layout">
@@ -273,11 +303,12 @@ function renderReport(container, onSave) {
       try {
         const report = parseReport(input.value)
         const employees = report.employees.filter(employee => !employee.manager)
+        const categories = reportCategories.filter(({ key }) => key in employees[0].metrics)
         count.textContent = [report.store, `Продавцов: ${employees.length}`].filter(Boolean).join(' · ')
         const rows = report.totals ? [...employees, { name: 'Итого', metrics: report.totals }] : employees
         preview.innerHTML = `<div class="table-wrap"><table class="data-table report-table">
-          <thead><tr><th scope="col">Сотрудник</th>${targets.slice(0, 3).map(metric => `<th scope="col">${metric.label}</th>`).join('')}</tr></thead>
-          <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${targets.slice(0, 3).map(({ key }) => {
+          <thead><tr><th scope="col">Сотрудник</th>${categories.map(metric => `<th scope="col">${metric.label}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${categories.map(({ key }) => {
             const values = row.metrics[key]
             const ratio = values.plan > 0 && Number.isFinite(values.fact) ? values.fact / values.plan : null
             const track = Number.isFinite(ratio)
@@ -287,7 +318,7 @@ function renderReport(container, onSave) {
             const fact = Number.isFinite(values.fact) ? detailCurrency.format(values.fact) : '—'
             return `<td><span class="fact-plan"><span>План ${plan}</span><strong>Факт ${fact}</strong>${track}</span></td>`
           }).join('')}</tr>`).join('')}</tbody>
-          </table></div>`
+          </table></div>${receiptDetails(report.employees, categories)}`
         if (!report.totals) panelMessage(feedback, 'Добавьте строку «Итого», если нужны цели для всего магазина.')
         valid = true
       } catch (error) {
@@ -310,8 +341,7 @@ function renderReport(container, onSave) {
       const result = await api('/report', { method: 'PUT', data: submitted })
       version = result
       versionLabel.textContent = `Сохранена версия ${result.revision}.`
-      panelMessage(feedback, `Показатели за ${dateLabel(result.date)} сохранены. Цели обновлены на общем экране.`, 'success')
-      onSave()
+      panelMessage(feedback, `Показатели за ${dateLabel(result.date)} сохранены. Цели доступны в разделе «Цели».`, 'success')
     } catch (error) {
       panelMessage(feedback, error.message, 'error')
       if (error.status === 409) {
@@ -332,7 +362,7 @@ function renderReport(container, onSave) {
   reload.addEventListener('click', loadVersion)
   form.addEventListener('submit', event => { event.preventDefault(); void submitReport() })
   previewReport()
-  return (afterLogin = false) => { if (!version && (reload.hidden || afterLogin)) void loadVersion() }
+  return () => { if (!version && reload.hidden) void loadVersion() }
 }
 
 const links = document.querySelectorAll('[data-page]')
@@ -345,6 +375,9 @@ function selectSection() {
     if (link.dataset.page === selected) link.setAttribute('aria-current', 'location')
     else link.removeAttribute('aria-current')
   })
+  logout.hidden = !token
+  if (!token) return
+  if (selected === 'schedule') void refreshRoster()
   if (selected === 'goals') void refreshGoals()
   if (selected === 'payroll') void refreshPayroll()
   if (selected === 'report') openReport()
@@ -354,10 +387,17 @@ function selectSection() {
 
 const refreshGoals = renderGoals(document.querySelector('#goals'))
 const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
-const refreshRoster = renderSchedule(document.querySelector('#schedule'), { api, onSave: refreshGoals })
-const openReport = renderReport(document.querySelector('#report'), () => {
-  void refreshGoals()
-  void refreshRoster()
+const refreshRoster = renderSchedule(document.querySelector('#schedule'), { api })
+const openReport = renderReport(document.querySelector('#report'))
+logout.addEventListener('click', async () => {
+  logout.disabled = true
+  try {
+    await api('/logout', { method: 'POST', signal: AbortSignal.timeout(7000) })
+  } catch (error) {
+    if (error.status !== 401) sessionStorage.setItem('fileupra-logout-notice', 'Вы вышли на этом устройстве. Сервер не подтвердил отзыв сеанса.')
+  } finally {
+    clearSession()
+  }
 })
 window.addEventListener('hashchange', selectSection)
 login.addEventListener('cancel', event => event.preventDefault())
@@ -374,12 +414,14 @@ login.querySelector('form').addEventListener('submit', async event => {
     form.reset()
     status.textContent = ''
     login.close()
-    void refreshRoster()
-    if (location.hash === '#report') openReport(true)
-    else selectSection()
+    selectSection()
   } catch (error) {
     status.textContent = error.message
   } finally { button.disabled = false }
 })
-if (!token) login.showModal()
+if (!token) {
+  login.querySelector('[data-login-status]').textContent = sessionStorage.getItem('fileupra-logout-notice') || ''
+  sessionStorage.removeItem('fileupra-logout-notice')
+  login.showModal()
+}
 selectSection()

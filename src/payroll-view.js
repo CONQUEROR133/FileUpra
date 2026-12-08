@@ -94,7 +94,7 @@ export function renderPayroll(container, { api, dateLabel }) {
   const status = container.querySelector('[data-payroll-status]')
   const output = container.querySelector('[data-payroll-results]')
   let requestId = 0
-  let selectedEmployee = ''
+  let selectedEmployeeKey = null
 
   async function refresh() {
     const id = ++requestId
@@ -118,7 +118,8 @@ export function renderPayroll(container, { api, dateLabel }) {
       if (result.needsReport) notices.push('Для пустых значений проверьте строку «Итого» и колонки выполнения, прогноза и выплат за часы в полном отчёте.')
       if (result.needsSchedule) notices.push('Для прогноза по сменам нужен график с отработанной сменой до даты отчёта.')
       status.textContent = notices.join(' ')
-      const selectedIndex = Math.max(0, rows.findIndex(row => row.name === selectedEmployee))
+      const selectedIndex = Math.max(0, rows.findIndex(row => row.key === selectedEmployeeKey))
+      selectedEmployeeKey = rows[selectedIndex].key ?? null
       output.innerHTML = `
         <section class="salary-overview" aria-labelledby="salary-summary-title">
           <header><h3 id="salary-summary-title">Выплата с премией по факту</h3>
@@ -134,7 +135,7 @@ export function renderPayroll(container, { api, dateLabel }) {
           payColumns.map(([key, label]) => `<td class="pay-${key}" data-label="${label}">${format(row.payment[key], currency)}</td>`).join(''))}`
       output.querySelector('[data-payroll-person]').addEventListener('change', event => {
         const row = rows[Number(event.currentTarget.value)]
-        selectedEmployee = row.name
+        selectedEmployeeKey = row.key ?? null
         output.querySelector('[data-salary-summary]').innerHTML = employeeSummary(row)
       })
     } catch (error) {

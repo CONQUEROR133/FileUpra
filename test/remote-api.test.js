@@ -4,8 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import { createApi } from '../server/api.js'
+import { openDatabase } from '../server/database.js'
 import { daysInMonth, today } from '../src/model.js'
 
 test('Funnel требует сессию для чтения и записи', t => verifyAccess(t, true))
@@ -14,7 +15,16 @@ test('Serve требует разрешённую учётную запись', 
 async function verifyAccess(t, publicDemo) {
   const directory = await mkdtemp(join(tmpdir(), 'fileupra-'))
   const access = { origin: 'https://example.github.io', login: 'owner@example.com', publicDemo }
-  const api = createApi({ FILEUPRA_DATA_DIR: directory })
+  const env = { FILEUPRA_DATA_DIR: directory }
+  const month = today().slice(0, 7)
+  const workingRows = JSON.stringify([{ name: 'Только рабочая база', key: 'working', days: [] }])
+  if (publicDemo) {
+    const working = openDatabase(env)
+    try {
+      working.db.prepare('INSERT INTO schedule (month,payload,revision) VALUES (?,?,?)').run(month, workingRows, 7)
+    } finally { working.close() }
+  }
+  const api = createApi(env, { publicDemo })
   const server = createServer((req, res) => {
     void api.handle(req, res, () => res.writeHead(404).end(), access)
   })
@@ -49,10 +59,16 @@ async function verifyAccess(t, publicDemo) {
   assert.match(preflight.headers.get('access-control-allow-methods'), /\bPUT\b/)
 
   const date = today()
-  const month = date.slice(0, 7)
   const contentHeaders = { ...headers, 'Content-Type': 'application/json' }
   const signin = password => fetch(`${base}/api/login`, { method: 'POST', headers: contentHeaders, body: JSON.stringify({ password }) })
   assert.equal((await signin('invalid')).status, 401)
+  if (!publicDemo) {
+    const outsider = await fetch(`${base}/api/login`, {
+      method: 'POST', headers: { Origin: access.origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: '4' }),
+    })
+    assert.equal(outsider.status, 403)
+  }
   const auth = await signin('4')
   assert.equal(auth.status, 200)
   headers.Authorization = contentHeaders.Authorization = `Bearer ${(await auth.json()).token}`
@@ -94,5 +110,31 @@ async function verifyAccess(t, publicDemo) {
     const result = await fetch(`${base}/api/${path}`, { headers })
     assert.equal(result.status, 200, path)
     assert.equal((await result.json()).reportDate, date, path)
+  }
+
+  const otherSession = (await (await signin('4')).json()).token
+  assert.equal((await fetch(`${base}/api/logout`, { method: 'POST', headers })).status, 200)
+  assert.equal((await fetch(`${base}/api/payroll`, { headers })).status, 401)
+  assert.equal((await fetch(`${base}/api/payroll`, {
+    headers: { ...headers, Authorization: `Bearer ${otherSession}` },
+  })).status, 200)
+
+  for (let attempt = 0; attempt < 5; attempt++) assert.equal((await signin('invalid')).status, 401)
+  const limited = await signin('4')
+  assert.equal(limited.status, 429)
+  assert.ok(Number(limited.headers.get('retry-after')) > 0)
+
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000)
+  try {
+    assert.equal((await signin('4')).status, 200)
+  } finally { clock.mockRestore() }
+
+  if (publicDemo) {
+    const working = openDatabase(env)
+    try {
+      const row = working.db.prepare('SELECT revision, payload FROM schedule WHERE month = ?').get(month)
+      assert.equal(row.revision, 7)
+      assert.equal(row.payload, workingRows)
+    } finally { working.close() }
   }
 }

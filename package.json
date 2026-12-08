@@ -1,6 +1,6 @@
 {
   "name": "single-page-site",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
@@ -12,11 +12,17 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --strictPort",
     "start": "node --env-file-if-exists=.env server/index.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:browser": "node scripts/browser-smoke.mjs"
   },
   "devDependencies": {
+    "playwright": "^1.65.2",
     "vite": "^8.0.0",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@tesseract.js-data/rus": "^1.0.0",
+    "tesseract.js": "^7.0.0"
   }
 }

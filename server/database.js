@@ -20,11 +20,11 @@ export function dailyBackup(db, directory, date = today()) {
   }
 }
 
-export function openDatabase(env) {
+export function openDatabase(env, { ephemeral = false } = {}) {
   const directory = resolve(env.FILEUPRA_DATA_DIR || '.data')
   const backups = resolve(env.FILEUPRA_BACKUP_DIR || join(directory, 'backups'))
-  mkdirSync(directory, { recursive: true })
-  const db = new DatabaseSync(join(directory, 'fileupra.sqlite'))
+  if (!ephemeral) mkdirSync(directory, { recursive: true })
+  const db = new DatabaseSync(ephemeral ? ':memory:' : join(directory, 'fileupra.sqlite'))
   try {
     db.exec('PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL')
     const version = db.prepare('PRAGMA user_version').get().user_version
@@ -47,6 +47,7 @@ export function openDatabase(env) {
       }
       db.exec('COMMIT')
     }
+    if (ephemeral) return { db, close: () => db.close() }
     dailyBackup(db, backups)
     const timer = setInterval(() => {
       try { dailyBackup(db, backups) } catch (error) { console.error('Ошибка резервного копирования FileUpra:', error.message) }
