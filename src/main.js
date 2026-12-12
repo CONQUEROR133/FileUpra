@@ -65,13 +65,25 @@ async function api(path, { method = 'GET', data, signal } = {}) {
       signal,
     })
   } catch {
-    throw new Error(unavailable)
+    if (path !== '/login') throw new Error(unavailable)
+    const message = signal?.aborted ? 'Сервер не ответил за 15 секунд.'
+      : navigator.onLine === false ? 'Нет подключения к интернету.'
+      : 'Браузер не смог связаться с сервером УПРА.'
+    throw Object.assign(new Error(message), { connection: true })
   }
 
   if (!response.headers.get('Content-Type')?.includes('application/json')) {
+    if (path === '/login') throw Object.assign(
+      new Error(`Вместо ответа УПРА получен другой ответ (HTTP ${response.status}).`), { connection: true })
     throw new Error(unavailable)
   }
-  const result = await response.json()
+  let result
+  try {
+    result = await response.json()
+  } catch {
+    if (path !== '/login') throw new Error(unavailable)
+    throw Object.assign(new Error(signal?.aborted ? 'Сервер не ответил за 15 секунд.' : 'Ответ сервера получен не полностью.'), { connection: true })
+  }
   if (response.ok && sentToken && path !== '/login') {
     apiRelease.textContent = response.headers.get('X-FileUpra-Release') || 'версия неизвестна'
   }
@@ -282,14 +294,47 @@ security(api,clearSession,session=>{
   selectSection()
 })
 login.addEventListener('cancel', event => event.preventDefault())
+const loginStatus = login.querySelector('[data-login-status]')
+const connectionCheck = document.createElement('button')
+connectionCheck.type = 'button'
+connectionCheck.className = 'button button-quiet'
+connectionCheck.textContent = 'Проверить связь'
+connectionCheck.onclick = async () => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8000)
+  const submit = login.querySelector('.button-primary')
+  submit.disabled = connectionCheck.disabled = true
+  loginStatus.textContent = 'Проверяем связь без отправки пароля…'
+  try {
+    const probe = await fetch(apiBase + '/goals', {
+      signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
+    })
+    if (probe.status === 401 && probe.headers.get('content-type')?.includes('application/json')) {
+      loginStatus.textContent = 'Сервер отвечает. Попробуйте войти ещё раз. Если ошибка повторится, откройте сайт в обычной вкладке браузера.'
+    } else {
+      loginStatus.textContent = `Неожиданный ответ при проверке связи (HTTP ${probe.status}).`
+    }
+  } catch {
+    loginStatus.textContent = 'Сервер недоступен из этой сети или браузера. Переключитесь между Wi-Fi и мобильным интернетом и проверьте связь снова.'
+  } finally {
+    clearTimeout(timer)
+    submit.disabled = connectionCheck.disabled = false
+  }
+}
 login.querySelector('form').addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.currentTarget
-  const button = form.querySelector('button')
+  const button = form.querySelector('.button-primary')
+  if (button.disabled) return
   const status = form.querySelector('[data-login-status]')
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15000)
+  connectionCheck.remove()
+  status.textContent = 'Входим в УПРА…'
   button.disabled = true
   try {
-    const session = await api('/login', { method: 'POST', data: { password: form.elements.password.value } })
+    const session = await api('/login', { method: 'POST', data: { password: form.elements.password.value }, signal: controller.signal })
+    if (typeof session?.token !== 'string' || !session.token) throw new Error('Сервер не подтвердил вход. Повторите попытку.')
     localStorage.setItem(tokenKey, session.token)
     token = session.token
     form.reset()
@@ -298,7 +343,11 @@ login.querySelector('form').addEventListener('submit', async event => {
     selectSection()
   } catch (error) {
     status.textContent = error.message
-  } finally { button.disabled = false }
+    if (error.connection) button.after(connectionCheck)
+  } finally {
+    clearTimeout(timer)
+    button.disabled = false
+  }
 })
 if (!token) {
   login.querySelector('[data-login-status]').textContent = sessionStorage.getItem('fileupra-logout-notice') || ''
