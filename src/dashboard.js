@@ -1,6 +1,7 @@
 import { escapeHtml as esc } from './view-utils.js'
 import { message, person } from './insights.js'
 import { money, date, pct, stat, overview } from './overview.js'
+import { drawPulse } from './pulse-view.js'
 
 const exact = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'})
 const share = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:4})
@@ -81,6 +82,7 @@ export function renderGoals(root,api,loggedIn) {
     </header>
     <p class="visually-hidden" data-copied role="status"></p>
     <p data-status role="status"></p>
+    <div data-pulse></div>
     <section class="surface" data-summary aria-label="Выполнение плана за месяц" hidden></section>
     <section class="surface" data-day aria-labelledby="shift-heading" hidden>
       <div class="row-title"><h2 id="shift-heading"></h2>
@@ -113,6 +115,7 @@ export function renderGoals(root,api,loggedIn) {
   }
   function drawShift() {
     const daily=plan()
+    drawPulse(get('[data-pulse]'),data.pulse,!!daily)
     const values=daily?.values??data.store?.values
     if(values){
       get('#shift-heading').textContent='Цели на '+date(data.date,'long')

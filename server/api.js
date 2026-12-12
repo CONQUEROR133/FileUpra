@@ -6,6 +6,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
 import { calculatePayroll } from '../src/payroll.js'
+import { shiftSnapshot } from '../src/pulse.js'
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -102,6 +103,16 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
     return { opening: previous ?? opening, previous }
   }
 
+  function shiftData(report,date) {
+    const schedule = getSchedule(date.slice(0,7))
+    const { opening, previous } = goalInputs(report,date)
+    const goals = calculateGoals(opening,schedule,date,report)
+    const daily = /архангельск/iu.test(opening?.store) && opening?.totals?.turnover?.plan === calendar?.plan
+      ? dailyPlan(calendar,date,previous,schedule,opening.employees) : null
+    const pulse = shiftSnapshot(date,opening,report,goals,daily)
+    return { schedule, goals, daily, pulse }
+  }
+
   function respond(response, body, status = 200) {
     response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
     response.end(JSON.stringify(body))
@@ -177,13 +188,14 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
       if (action === 'GET /api/growth') {
         const date = today()
         // Only current revisions. A newer report for another shop must not replace this one.
-        const reports = db.prepare(`SELECT json_extract(payload,'$.store') AS store, payload
+        const reports = db.prepare(`SELECT json_extract(payload,'$.store') AS store, payload, date, revision, updated_at
           FROM report WHERE date BETWEEN ? AND ? ORDER BY date DESC`)
         for (const row of reports.iterate(date.slice(0,8)+'01',date)) {
           if (!/(?:^|[^\p{L}])архангельск(?!\p{L})/iu.test(row.store)) continue
-          const { totals, employees } = JSON.parse(row.payload)
+          const report = readReport(row)
+          const { totals, employees } = report
           const people = employees.filter(p=>!p.manager).map(({name,metrics})=>({name,metrics}))
-          return respond(response,{ totals, people })
+          return respond(response,{ totals, people, pulse:shiftData(report,date).pulse })
         }
         return respond(response,{ empty:true })
       }
@@ -209,16 +221,13 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         if (!validDate(date)) throw new RequestError(400, 'Выберите корректную дату.')
         const month = date.slice(0, 7)
         const report = getReport(month, date)
-        const schedule = getSchedule(month)
-        const { opening, previous } = goalInputs(report, date)
+        const { schedule, goals, daily, pulse } = shiftData(report,date)
         respond(response, {
           date,
           reportDate: report?.date ?? null,
           updatedAt: report?.updatedAt ?? null,
           storeName: report?.store ?? '',
-          ...calculateGoals(opening, schedule, date, report),
-          daily: /архангельск/iu.test(opening?.store) && opening?.totals?.turnover?.plan === calendar?.plan
-            ? dailyPlan(calendar,date,previous,schedule,opening.employees) : null,
+          ...goals, daily, pulse,
           summary: progressSummary(report,date,schedule),
           trend: db.prepare(`SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact
             FROM report WHERE date BETWEEN ? AND ? AND json_extract(payload,'$.store') = ?

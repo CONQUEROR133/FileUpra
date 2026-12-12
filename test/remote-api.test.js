@@ -142,7 +142,8 @@ async function verifyAccess(t, publicDemo, shared = false) {
     await upload(first,first===date?4:1,'Тест АРХАНГЕЛЬСК',61)
     if(first!==date) await upload(date,3,'Тест Мурманск',92)
     const current=await growth()
-    assert.deepEqual(Object.keys(current).sort(),['people','totals'])
+    assert.deepEqual(Object.keys(current).sort(),['people','pulse','totals'])
+    if(first!==date) assert.equal(current.pulse.state,'stale')
     assert.equal(current.totals.turnover.fact,61)
     assert.equal(current.people[0].metrics.turnover.fact,61)
   }

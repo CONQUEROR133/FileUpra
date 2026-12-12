@@ -44,6 +44,10 @@
 .gr-amounts {color:var(--muted);font-size:.875rem;line-height:1.45}
 .gr-amounts b {font-weight:550;color:var(--ink)}
 .gr-met .gr-amounts {margin-top:4px}
+#growth .gr-context {font-size:.85rem;color:var(--muted);margin:8px 0;line-height:1.45}
+.gr-recovery {margin-top:9px;padding-left:10px;border-left:3px solid var(--focus);font-size:.875rem;line-height:1.5;color:var(--ink)}
+.gr-recovery span {color:var(--muted);font-size:.8125rem}
+.gr-recovery div b {font-size:1rem}
 #growth .gr-focus {
   padding:16px;border-radius:12px;margin:16px 0 2px;
   background:color-mix(in srgb,var(--bad) 6%,var(--paper));

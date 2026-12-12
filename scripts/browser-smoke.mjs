@@ -81,7 +81,22 @@ try {
   const written = page.waitForResponse(r => r.url().endsWith('/api/report') && r.request().method() === 'PUT')
   await page.locator('[data-report] button[type=submit]').click()
   assert.equal((await written).status(), 200)
+  const sample={actual:{turnover:358000,accessories:31000,services:9800},
+    hours:{turnover:627603,accessories:72135,services:38893}}
+  await page.route('**/api/growth',async route=>{
+    const response=await route.fetch()
+    const json=await response.json()
+    assert.ok(json.pulse?.state)
+    json.pulse={state:'ready',start:'10:25',asOf:'15:30',fraction:.5,store:sample,
+      team:[{...sample,name:'Тестовый сотрудник'}]}
+    await route.fulfill({response,json})
+  },{times:1})
   await page.locator('[data-page=growth]').click()
+  await page.locator('#growth .sp-shell > summary').click()
+  assert.match(await page.locator('#growth .sp-grid').first().innerText(),/716.000/)
+  await page.locator('#growth .sp-team > summary').click()
+  await page.locator('#growth .sp-person > summary').click()
+  await page.locator('#growth .sp-person .sp-meter').first().waitFor()
   await page.locator('.gr-person summary').first().click()
   await page.locator('.gr-person[open] .gr-below').first().waitFor()
   assert.equal(await page.locator('#growth select').count(),1)
@@ -97,6 +112,7 @@ try {
   await page.locator('[data-kpi]').selectOption('accessories')
   assert.equal(await page.locator('.gr-person').count(), 2)
   assert.equal(await page.locator('.gr-person.gr-below').count(), 2)
+  assert.equal(await page.locator('.gr-team .gr-recovery').count(),2)
   await checkWidth()
   await page.locator('[data-kpi]').selectOption('insurance')
   assert.match(await page.locator('.gr-store').innerText(),/Нет данных для расчёта/)
@@ -106,6 +122,7 @@ try {
   await page.locator('#report .extra summary').click()
   await page.locator('[data-result] table').waitFor()
   await page.locator('[data-page=goals]').click()
+  await page.locator('#goals .sp-shell > summary').waitFor()
   await page.locator('.person-link').first().click()
   await page.locator('[data-more] .numbers').waitFor()
   await page.locator('[data-person-dialog] button').click()

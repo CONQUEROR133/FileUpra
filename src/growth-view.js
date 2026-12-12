@@ -1,5 +1,7 @@
 import { growthReport, indicators } from './growth.js'
 import { escapeHtml as esc } from './view-utils.js'
+import { drawPulse } from './pulse-view.js'
+import { money } from './overview.js'
 
 const empty = 'Нет данных для расчёта'
 const decimal = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2})
@@ -9,6 +11,17 @@ function points(n) {
   const amount = value > 0 && value < .005
     ? value.toLocaleString('ru-RU',{maximumSignificantDigits:2}) : decimal.format(value)
   return (n < 0 ? '−' : n > 0 ? '+' : '') + amount + ' п.п.'
+}
+
+function recoveryLine(m) {
+  const r=m.recovery
+  if (!r) return ''
+  if (r.extra) return `<div class="gr-recovery">${r.minimum===null
+    ? 'Восстановить долю одними продажами этой категории нельзя.'
+    : 'Нужен оборот сверх плана. Минимум '+money(Math.ceil(r.minimum))+' дополнительных продаж, если все они в этой категории.'}</div>`
+  const amount = r.remaining>100000 ? '≈ '+money(r.per100k)+' на 100 000 ₽ оборота' : 'Из оставшихся '+money(r.remaining)+' оборота'
+  return `<div class="gr-recovery"><div>Дальше нужно <b>${percent(r.required,r.required<0.01?5:2)}</b> оборота</div>
+    <span>${amount} · всего ещё <b>${money(Math.ceil(r.needed))}</b></span></div>`
 }
 
 function metric(m, highlight=false) {
@@ -21,6 +34,7 @@ function metric(m, highlight=false) {
       <b><span class="visually-hidden">Отклонение </span>${points(m.delta)}</b></div>
     ${progress===null?'':`<div class="gr-track" aria-hidden="true"><i style="width:${progress}%"></i></div>`}
     <div class="gr-amounts"><span>Факт <b>${percent(m.fact,digits)}</b></span><span>План <b>${percent(m.plan,digits)}</b></span></div>
+    ${recoveryLine(m)}
   </li>`
 }
 
@@ -61,6 +75,7 @@ function singleMetric(p) {
     <div class="gr-pair"><span>${m.delta<0?'Ниже плана':'План выполнен'}</span>
       <b><span class="visually-hidden">Отклонение </span>${points(m.delta)}</b></div>
     <div class="gr-amounts"><span>Факт <b>${percent(m.fact,digits)}</b></span><span>План <b>${percent(m.plan,digits)}</b></span></div>
+    ${recoveryLine(m)}
   </li>`
 }
 
@@ -77,6 +92,7 @@ export function growthContent(row, filter='all') {
     <div class="gr-grid">
       <section class="gr-box gr-store">
         <div class="gr-lead"><h2>Магазин</h2>${filter==='all' && valid? `<span>${status}</span>`:''}</div>
+        ${n || attention.length?'<p class="gr-context">Расчёт восстановления долей при выполнении плана оборота на 100%.</p>':''}
         ${breakdown(store,true)}
         ${filter==='all' && valid?'<p class="gr-foot">В сервисы уже входят услуги и страховки.</p>':''}
       </section>
@@ -87,6 +103,7 @@ export function growthContent(row, filter='all') {
       </section>
     </div>
     <details class="gr-help"><summary>Как читать показатели</summary>
+      <p>«Дальше нужно» — доля категории в оставшихся продажах до 100% плана оборота. Делим остаток плана категории на остаток плана оборота. Для сотрудника берём его личные суммы. Если оборот превысит план, ориентир изменится.</p>
       <p>Факт показывает, какую долю оборота дали продажи категории. План показывает целевую долю. У каждого сотрудника свой план и оборот.</p>
       <p>Вычитаем план из факта. Например, при факте 9% и плане 11% до цели не хватает 2 процентных пунктов (−2 п.п.). Полоска показывает, какая часть цели достигнута.</p>
       <p>В итогах учитываются только показатели с данными. Если оборот равен нулю или в отчёте нет нужных сумм, рассчитать долю нельзя.</p>
@@ -101,7 +118,7 @@ export function renderGrowth(container,api,signedIn) {
       ${indicators.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select>
     <button class="button button-quiet" data-refresh-growth>Обновить</button>
     </header>
-    <p role="status" class="gr-status"></p><div class="gr-results"></div>`
+    <p role="status" class="gr-status"></p><div data-pulse></div><div class="gr-results"></div>`
   const find = s=>container.querySelector(s)
   const kpi=find('[data-kpi]'), button=find('[data-refresh-growth]')
   const status=find('[role=status]'), results=find('.gr-results')
@@ -127,6 +144,7 @@ export function renderGrowth(container,api,signedIn) {
       status.textContent=''
       if(JSON.stringify(current)===JSON.stringify(row))return
       row=current
+      drawPulse(find('[data-pulse]'),row.pulse,!!row.pulse?.store?.hours,true)
       if(row.empty){
         results.innerHTML=`<div class="gr-box">${empty}. <a href="#report">Добавьте отчёт Архангельска за текущий месяц</a></div>`
       } else draw()
