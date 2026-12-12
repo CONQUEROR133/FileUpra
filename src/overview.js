@@ -13,7 +13,8 @@ export function series({summary:s,reportDate,trend}) {
   return Array.from({length:s.length},(_,i)=>{
     share += s.weights?.[i] ?? 1/s.length
     const key = reportDate.slice(0,8) + String(i+1).padStart(2,'0')
-    return { day:i+1, date:key, plan:s.plan>0 ? share*s.plan : null, fact:values.get(key) }
+    const asOf = key === reportDate && Number.isFinite(s.fraction) ? s.share : share
+    return { day:i+1, date:key, plan:s.plan>0 ? asOf*s.plan : null, fact:values.get(key) }
   })
 }
 
@@ -56,6 +57,11 @@ export function overview(result) {
   const left = done!==null ? s.plan-s.fact : null
   const toDate = rows.slice(0,day(reportDate))
   const byDate = toDate.at(-1)
+  const cutoff = s.fraction === 0
+    ? (day(reportDate) > 1 ? 'По '+date(rows[day(reportDate)-2].date)+' включительно' : 'Начало месяца')
+    : s.fraction < 1 ? date(reportDate)+' · '+new Date(result.updatedAt).toLocaleTimeString('ru-RU',
+      {timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})+' МСК' : date(reportDate)
+  const rate = s.projectedRate === undefined ? s.weighted : s.projectedRate
   return `<div class="month-grid">
     <div class="month-kpi">
       <h2>План на ${month}</h2>
@@ -67,17 +73,18 @@ export function overview(result) {
     </div>
     <div class="month-chart">
       <div class="row-title"><h2>Оборот на ${date(reportDate,'long')}</h2>
-        ${pace(byDate)}</div>
+        ${s.share===0?'':pace(byDate)}</div>
       <div class="chart-body">
         ${done===null?'':`<p class="legend"><span>Факт</span><span>План</span>С начала месяца, ₽</p>${plot(toDate,'actual-area')}`}
       </div>
-      <p class="mobile-plan">По плану на дату отчёта · ${money(byDate.plan)}</p>
+      <p class="mobile-plan">План на момент отчёта · ${money(byDate.plan)}</p>
     </div>
   </div>
   <details data-fold="month"><summary>Динамика и прогноз</summary>
     <div class="fold-content">
-      <dl class="pair">${stat('Прогноз 1С',pct(s.forecast))}${s.share?stat('Прогноз по весам',pct(s.weighted)):''}</dl>
-      <p class="hint">${s.share?`К ${date(reportDate)} прошло ${pct(s.share*100)} веса месяца. Прогноз по весам сохраняет текущий темп.`:'План на дату распределён равномерно по дням месяца.'} Прочерк означает, что данных нет.</p>
+      <dl class="pair">${stat(s.weights?'Прогноз по весам':'Прогноз по темпу',pct(rate))}${stat('Прогноз 1С',pct(s.forecast))}</dl>
+      <p class="hint">${cutoff} · ${s.weights?'вес':'доля'} месяца ${pct(s.share*100)}.
+        ${s.share===0?'Для прогноза нужна первая продажа или дневной отчёт.':Number.isFinite(s.projected)?'При текущем темпе оборот за месяц составит '+money(s.projected)+'.':'Недостаточно данных для прогноза.'}</p>
       ${done===null?'':`<p class="legend"><span>Факт</span><span>План</span>Весь месяц, ₽</p>${plot(rows,'month-area')}`}
       <table class="sales-table trend-list" aria-label="Оборот с начала месяца, рубли"><thead><tr><th scope="col">Дата</th><th scope="col">План</th><th scope="col">Факт</th></tr></thead>
       <tbody>${rows.map(r=>`<tr><th scope="row">${date(r.date)}</th><td>${money(r.plan)}</td><td>${money(r.fact)}</td></tr>`).join('')}</tbody></table>

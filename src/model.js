@@ -235,7 +235,7 @@ function calculateTargets(metrics, remaining = 1, weight = 1) {
   }))
 }
 
-export function calculateGoals(report, schedule, date) {
+export function calculateGoals(report, schedule, date, latest = report) {
   if (!report) return { dayOne: false, employees: [], store: null, balances: null }
 
   const { elapsed, remaining: remainingDays, length: monthLength } = monthProgress(date)
@@ -272,20 +272,39 @@ export function calculateGoals(report, schedule, date) {
     : null
 
   const balances = {
-    employees: report.employees.filter(person => !person.manager).map(({ name, metrics }) => ({
+    employees: latest.employees.filter(person => !person.manager).map(({ name, metrics }) => ({
       name, values: calculateTargets(metrics),
     })),
-    store: report.totals ? calculateTargets(report.totals) : null,
+    store: latest.totals ? calculateTargets(latest.totals) : null,
   }
   return { dayOne: firstDayWithoutTargets, employees, store, balances,
     ...(weights && { dayWeight: weights[0], remainingWeight: sumWeights(weights) }) }
+}
+
+const storeClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Moscow', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
+})
+
+// The first import before 11:00 is the opening balance through yesterday.
+// Later readings use trading time at upload, even if viewed days later.
+export function tradingFraction(report) {
+  const uploaded = new Date(report.updatedAt)
+  if (!report.updatedAt || !Number.isFinite(+uploaded)) return 1
+  const localDate = storeCalendar.format(uploaded)
+  if (localDate !== report.date) return localDate > report.date ? 1 : 0
+  const [h,m,s] = storeClock.format(uploaded).split(':').map(Number)
+  if (h < 11 && (report.revision ?? 1) === 1) return 0
+  const seconds = ((h - 10) * 60 + m) * 60 + s
+  return Math.min(1, Math.max(0, seconds / (11 * 3600)))
 }
 
 export function progressSummary(report, date, schedule) {
   if (!report?.totals) return null
   const { elapsed, length } = monthProgress(report.date)
   const weights = report.date.startsWith('2026-12-') ? decemberWeights : null
-  const share = weights?.slice(0, elapsed + 1).reduce((a,b) => a+b, 0)
+  const fraction = tradingFraction(report)
+  const share = weights ? weights.slice(0, elapsed).reduce((a,b) => a+b, 0) + weights[elapsed] * fraction
+    : (elapsed + fraction) / length
   const { plan, fact } = report.totals.turnover
   const scheduleMap = new Map((schedule?.rows ?? []).map(row => [row.key,row.days]))
   const people = report.employees.filter(e => !e.manager).map(e => {
@@ -294,9 +313,11 @@ export function progressSummary(report, date, schedule) {
     const hours = e.payroll?.worked ?? shifts?.reduce((sum,d) => sum + shiftHours(d),0)
     return { name:e.name, metrics:e.metrics, hours, shifts:shifts?.length, plannedHours:!Number.isFinite(e.payroll?.worked) }
   })
-  return { plan, fact, people, share, length, weights,
+  const projected = share > 0 && Number.isFinite(fact) ? fact / share : null
+  const projectedRate = projected !== null && plan > 0 ? projected / plan * 100 : null
+  return { plan, fact, people, share, length, weights, fraction, projected, projectedRate,
     forecast: report.storeForecast?.turnover,
-    weighted: share && plan > 0 && Number.isFinite(fact) ? fact / share / plan * 100 : null,
+    weighted: weights ? projectedRate : null,
     stale: Date.parse(date) - Date.parse(report.date) > 86400000 }
 }
 

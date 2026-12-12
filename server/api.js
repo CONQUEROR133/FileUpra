@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { dailyPlan } from '../src/model.js'
+import { dailyPlan, progressSummary, tradingFraction } from '../src/model.js'
 import { accessManager } from './access.js'
-import { progressSummary } from '../src/model.js'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
@@ -77,9 +76,30 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
     return record ? { rows: JSON.parse(record.payload), revision: record.revision } : { rows: [], revision: 0 }
   }
 
+  function readReport(row) {
+    return row ? { ...JSON.parse(row.payload), date: row.date, updatedAt: row.updated_at, revision: row.revision } : null
+  }
+
   function getReport(month, date) {
-    const row = findReport.get(`${month}-01`, date)
-    return row ? { ...JSON.parse(row.payload), date: row.date, updatedAt: row.updated_at } : null
+    return readReport(findReport.get(`${month}-01`, date))
+  }
+
+  function goalInputs(report, date) {
+    if (!report || report.date !== date) return { opening: report, previous: report }
+    // Reuse archived versions so a refresh or a restart cannot move today's targets.
+    const opening = report.revision === 1 ? report : readReport(db.prepare(`
+      SELECT * FROM report_versions WHERE date = ? AND json_extract(payload,'$.store') = ?
+      AND json_extract(payload,'$.totals.turnover.fact') IS NOT NULL
+      ORDER BY revision LIMIT 1`).get(date,report.store)) ?? report
+    const yesterday = new Date(Date.parse(date)-86400000).toISOString().slice(0,10)
+    if (tradingFraction(opening) === 0 && opening.totals) {
+      return { opening, previous: { ...opening, date: yesterday } }
+    }
+    const previous = readReport(db.prepare(`
+      SELECT * FROM report WHERE date BETWEEN ? AND ? AND json_extract(payload,'$.store') = ?
+      AND json_extract(payload,'$.totals.turnover.fact') IS NOT NULL
+      ORDER BY date DESC LIMIT 1`).get(date.slice(0,8)+'01',yesterday,report.store))
+    return { opening: previous ?? opening, previous }
   }
 
   function respond(response, body, status = 200) {
@@ -177,16 +197,19 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const month = date.slice(0, 7)
         const report = getReport(month, date)
         const schedule = getSchedule(month)
+        const { opening, previous } = goalInputs(report, date)
         respond(response, {
           date,
           reportDate: report?.date ?? null,
           updatedAt: report?.updatedAt ?? null,
           storeName: report?.store ?? '',
-          ...calculateGoals(report, schedule, date),
-          daily: /архангельск/iu.test(report?.store) && report?.totals?.turnover?.plan === calendar?.plan
-            ? dailyPlan(calendar,date,getReport(month,new Date(Date.parse(date)-86400000).toISOString().slice(0,10)),schedule,report.employees) : null,
+          ...calculateGoals(opening, schedule, date, report),
+          daily: /архангельск/iu.test(opening?.store) && opening?.totals?.turnover?.plan === calendar?.plan
+            ? dailyPlan(calendar,date,previous,schedule,opening.employees) : null,
           summary: progressSummary(report,date,schedule),
-          trend: db.prepare("SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact FROM report WHERE date BETWEEN ? AND ? ORDER BY date").all(month+'-01',date),
+          trend: db.prepare(`SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact
+            FROM report WHERE date BETWEEN ? AND ? AND json_extract(payload,'$.store') = ?
+            ORDER BY date`).all(month+'-01',date,report?.store ?? ''),
         })
       } else if (action === 'GET /api/payroll') {
         const date = today()
