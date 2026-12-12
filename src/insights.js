@@ -1,6 +1,5 @@
 import { escapeHtml as esc } from './view-utils.js'
 import { multiplier } from './payroll.js'
-import { today } from './model.js'
 
 const money = v => Number.isFinite(v) ? v.toLocaleString('ru-RU',{maximumFractionDigits:0})+' ₽' : '—'
 const pct = n => Number.isFinite(n) ? n.toLocaleString('ru-RU',{maximumFractionDigits:2})+'%' : '—'
@@ -9,50 +8,15 @@ const amount = (name,value) => `<div><small>${name}</small><strong>${value}</str
 const metrics = {turnover:'Оборот',accessories:'Аксессуары',services:'Сервисы'}
 const difference = (a,b) => [a,b].every(Number.isFinite) ? money(a-b) : '—'
 
-export function insights(r,daily) {
-  const s=r.summary
-  if (!s) return ''
-  const active=r.employees.filter(e=>e.shiftToday)
-  const target=daily ? daily.values.turnover : r.store?.values.turnover
-  const sum=daily ? daily.team.reduce((a,e)=>a+(e.target??0),0) : active.reduce((a,e)=>a+(e.values?.turnover ?? NaN),0)
-  const complete=active.length && !r.employees.some(e=>e.shiftToday==null) && Number.isFinite(sum)
-  const cover=complete && target>0 ? sum/target*100 : null
-  const facts=r.trend.filter(e=>Number.isFinite(e.fact))
-  let cumulative=0
-  const points=Array.from({length:s.length},(_,i)=>{
-    cumulative+=s.weights?.[i] ?? 1/s.length
-    return cumulative
-  })
-  const x=i=>8+(i-1)*304/(s.length-1)
-  const max=Math.max(s.plan||1,...facts.map(e=>e.fact))
-  const y=f=>90-80*f/max
-  const graph=s.plan>0 ? `<details><summary>Динамика оборота · ${facts.length} отч.</summary>
-  <svg class="trend" viewBox="0 0 320 110" role="img" aria-label="План и накопленный оборот по датам отчётов">
-    <path d="M8 90H312" stroke="currentColor" opacity=".3"/>
-    <polyline fill="none" stroke="#8594af" stroke-width="2" stroke-dasharray="4 3" points="${points.map((v,i)=>x(i+1)+','+y(v*s.plan)).join(' ')}"/>
-    <polyline fill="none" stroke="#16a481" stroke-width="2.5" points="${facts.map(f=>x(+f.date.slice(-2))+','+y(f.fact)).join(' ')}"/>
-    ${facts.map(f=>`<circle cx="${x(+f.date.slice(-2))}" cy="${y(f.fact)}" r="3" fill="#16a481"><title>${date(f.date)} · ${money(f.fact)}</title></circle>`).join('')}
-    ${[1,10,20,s.length].map(d=>`<text x="${x(d)}" y="104" fill="currentColor" text-anchor="middle" font-size="9">${d}</text>`).join('')}
-  </svg><small>Пунктир — план, зелёные точки — факт на дату отчёта.</small></details>` : ''
-  return `<h3>Сводка 1С · ${date(r.reportDate)}</h3><div class="numbers">
-  ${amount('Выполнено',pct(s.plan>0 && Number.isFinite(s.fact) ? s.fact/s.plan*100 : null))}
-  ${amount('Факт',money(s.fact))}${amount('План месяца',money(s.plan))}
-  ${amount('Остаток',difference(s.plan,s.fact))}
-  ${amount('Прогноз 1С',pct(s.forecast))}
-  ${s.share ? amount('По весам',pct(s.weighted)) : ''}</div>
-  ${s.share ? `<p>К ${date(r.reportDate)} прошло ${pct(s.share*100)} веса месяца. Прогноз по весам сохраняет текущий темп продаж.</p>` : ''}
-  <div class="coverage"><strong>Покрытие цели · ${pct(cover)}</strong>
-  <span>${complete ? `В смене ${active.length} · сумма целей ${money(sum)} · разница ${difference(sum,target)}` : 'Проверьте график и индивидуальные планы'}</span></div>
-  ${graph}`
-}
-
 export function message(r,daily) {
+  const goal = value => !Number.isFinite(value) ? 'нет данных'
+    : value<0 ? 'план выполнен (расчёт '+money(value)+')' : money(value)
   const lines=['Цели на '+date(r.date),'Магазин']
-  for(const [k,label] of Object.entries(metrics)) lines.push(label+' — '+money(daily?daily.values[k]:r.store?.values[k]))
+  for(const [k,label] of Object.entries(metrics)) lines.push(label+' — '+goal(daily?daily.values[k]:r.store?.values[k]))
   lines.push('','Оборот по смене')
   const team=r.employees.filter(e=>e.shiftToday)
   const names=team.map(e=>e.name.split(' ')[1]||e.name)
-  team.forEach((e,i)=>lines.push((names.indexOf(names[i])===names.lastIndexOf(names[i])?names[i]:e.name)+' — '+money(daily?daily.team.find(t=>t.name===e.name)?.target:e.values?.turnover)))
+  team.forEach((e,i)=>lines.push((names.indexOf(names[i])===names.lastIndexOf(names[i])?names[i]:e.name)+' — '+goal(daily?daily.team.find(t=>t.name===e.name)?.target:e.values?.turnover)))
   if(!team.length) lines.push('Нет данных о смене')
   return lines.join('\n')
 }

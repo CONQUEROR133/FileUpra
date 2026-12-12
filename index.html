@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex" />
     <link rel="icon" href="data:," />
     <meta name="theme-color" content="#3556a9" />
-    <title>Сайт Упра</title>
+    <title>УПРА · Продажи и план</title>
   </head>
   <body>
     <dialog id="login" class="reset-dialog" aria-labelledby="login-title">
@@ -19,10 +19,12 @@
     </dialog>
     <div class="app-shell">
       <header class="dashboard-header">
-        <a class="wordmark" href="#goals" aria-label="Сайт Упра — главная">Сайт Упра</a>
+        <a class="wordmark" href="#goals" aria-label="УПРА — главная">
+          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2554CA"/><path d="M9 22v-6m7 6V12m7 10V8" stroke="white" stroke-width="3.5" stroke-linecap="round"/></svg>УПРА
+        </a>
         <nav class="rail-nav" aria-label="Разделы инструмента">
             <a class="rail-link" href="#goals" data-page="goals">
-              <span class="rail-label">Цели</span>
+              <span class="rail-label">Обзор</span>
             </a>
             <a class="rail-link" href="#payroll" data-page="payroll">
               <span class="rail-label">Расчёт</span>
@@ -34,8 +36,12 @@
               <span class="rail-label">График</span>
             </a>
           </nav>
-        <button type="button" class="button button-quiet" data-settings hidden>Настройки</button>
-        <button type="button" class="button button-quiet" data-logout hidden>Выйти</button>
+        <button type="button" class="icon-action" aria-label="Настройки" title="Настройки" data-settings hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5V3h6v2l2 1.3 2-.8 3 5-2 1.1v1.8l2 1.1-3 5-2-.8-2 1.3v2H9v-2l-2-1.3-2 .8-3-5 2-1.1v-1.8l-2-1.1 3-5 2 .8Z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
+        </button>
+        <button type="button" class="icon-action" aria-label="Выйти" title="Выйти" data-logout hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>
+        </button>
       </header>
       <div class="workspace">
         <main class="screen">
