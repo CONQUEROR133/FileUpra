@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -9,9 +10,10 @@ import { chromium } from 'playwright'
 import { verifyScheduleImage } from './test-schedule-image.mjs'
 
 const data = await mkdtemp(join(tmpdir(), 'fileupra-browser-'))
+const password = randomBytes(24).toString('base64url')
 const server = spawn(process.execPath, ['server/index.js'], {
   env: { ...process.env, HOST: '127.0.0.1', PORT: '0', FILEUPRA_DATA_DIR: data,
-    FILEUPRA_BACKUP_DIR: join(data, 'backups'), FILEUPRA_REMOTE_PORT: '', FILEUPRA_PASSWORD: '4' },
+    FILEUPRA_BACKUP_DIR: join(data, 'backups'), FILEUPRA_REMOTE_PORT: '', FILEUPRA_PASSWORD: password },
   stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true,
 })
 const stopped = once(server, 'exit')
@@ -42,7 +44,7 @@ try {
   assert.equal(await page.locator('#login').isVisible(), true)
   assert.deepEqual(beforeLogin, [])
   page.off('request', recordRequest)
-  await page.locator('#login input').fill('4')
+  await page.locator('#login input').fill(password)
   await page.locator('#login button').click()
   await page.locator('#login').waitFor({ state: 'hidden' })
   await page.locator('[data-page=report]').click()

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes, scryptSync } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -12,10 +13,16 @@ import { daysInMonth, today } from '../src/model.js'
 test('Funnel требует сессию для чтения и записи', t => verifyAccess(t, true))
 test('Serve требует разрешённую учётную запись', t => verifyAccess(t, false))
 
-async function verifyAccess(t, publicDemo) {
+test('общая база требует пароль и доступна без клиента Tailscale', t => verifyAccess(t, false, true))
+test('сервер без пароля не запускается', () => assert.throws(() => createApi({}), /пароль/))
+
+async function verifyAccess(t, publicDemo, shared = false) {
+  const password = randomBytes(24).toString('base64url')
+  const salt = randomBytes(16)
+  const browserAccess = shared ? { mode: 'shared', salt: salt.toString('hex'), hash: scryptSync(password, salt, 32).toString('hex') } : undefined
   const directory = await mkdtemp(join(tmpdir(), 'fileupra-'))
   const access = { origin: 'https://example.github.io', login: 'owner@example.com', publicDemo }
-  const env = { FILEUPRA_DATA_DIR: directory }
+  const env = { FILEUPRA_DATA_DIR: directory, FILEUPRA_PASSWORD: shared ? undefined : password }
   const month = today().slice(0, 7)
   const workingRows = JSON.stringify([{ name: 'Только рабочая база', key: 'working', days: [] }])
   if (publicDemo) {
@@ -24,7 +31,7 @@ async function verifyAccess(t, publicDemo) {
       working.db.prepare('INSERT INTO schedule (month,payload,revision) VALUES (?,?,?)').run(month, workingRows, 7)
     } finally { working.close() }
   }
-  const api = createApi(env, { publicDemo })
+  const api = createApi(env, { publicDemo, browserAccess })
   const server = createServer((req, res) => {
     void api.handle(req, res, () => res.writeHead(404).end(), access)
   })
@@ -38,11 +45,11 @@ async function verifyAccess(t, publicDemo) {
 
   const base = `http://127.0.0.1:${server.address().port}`
   const login = { 'Tailscale-User-Login': access.login }
-  const headers = publicDemo ? { Origin: access.origin } : { ...login, Origin: access.origin }
+  const headers = publicDemo || shared ? { Origin: access.origin } : { ...login, Origin: access.origin }
 
   for (const unauthorized of [{}, { 'Tailscale-User-Login': 'guest@example.com' }]) {
     const result = await fetch(`${base}/api/payroll`, { headers: unauthorized })
-    assert.equal(result.status, publicDemo ? 401 : 403)
+    assert.equal(result.status, publicDemo || shared ? 401 : 403)
     await result.json()
   }
   const wrongOrigin = await fetch(`${base}/api/goals`, { headers: { ...login, Origin: 'https://other.example.com' } })
@@ -62,14 +69,14 @@ async function verifyAccess(t, publicDemo) {
   const contentHeaders = { ...headers, 'Content-Type': 'application/json' }
   const signin = password => fetch(`${base}/api/login`, { method: 'POST', headers: contentHeaders, body: JSON.stringify({ password }) })
   assert.equal((await signin('invalid')).status, 401)
-  if (!publicDemo) {
+  if (!publicDemo && !shared) {
     const outsider = await fetch(`${base}/api/login`, {
       method: 'POST', headers: { Origin: access.origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: '4' }),
+      body: JSON.stringify({ password }),
     })
     assert.equal(outsider.status, 403)
   }
-  const auth = await signin('4')
+  const auth = await signin(password)
   assert.equal(auth.status, 200)
   headers.Authorization = contentHeaders.Authorization = `Bearer ${(await auth.json()).token}`
   const row = Array(48).fill('')
@@ -112,7 +119,7 @@ async function verifyAccess(t, publicDemo) {
     assert.equal((await result.json()).reportDate, date, path)
   }
 
-  const otherSession = (await (await signin('4')).json()).token
+  const otherSession = (await (await signin(password)).json()).token
   assert.equal((await fetch(`${base}/api/logout`, { method: 'POST', headers })).status, 200)
   assert.equal((await fetch(`${base}/api/payroll`, { headers })).status, 401)
   assert.equal((await fetch(`${base}/api/payroll`, {
@@ -120,13 +127,13 @@ async function verifyAccess(t, publicDemo) {
   })).status, 200)
 
   for (let attempt = 0; attempt < 5; attempt++) assert.equal((await signin('invalid')).status, 401)
-  const limited = await signin('4')
+  const limited = await signin(password)
   assert.equal(limited.status, 429)
   assert.ok(Number(limited.headers.get('retry-after')) > 0)
 
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000)
   try {
-    assert.equal((await signin('4')).status, 200)
+    assert.equal((await signin(password)).status, 200)
   } finally { clock.mockRestore() }
 
   if (publicDemo) {

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
 import { calculatePayroll } from '../src/payroll.js'
@@ -43,7 +43,12 @@ async function readBody(request) {
   }
 }
 
-export function createApi(env, { publicDemo = false, release } = {}) {
+export function createApi(env, { publicDemo = false, release, browserAccess } = {}) {
+  const salt = browserAccess ? Buffer.from(browserAccess.salt, 'hex') : randomBytes(16)
+  const hash = browserAccess ? Buffer.from(browserAccess.hash, 'hex')
+    : env.FILEUPRA_PASSWORD ? scryptSync(env.FILEUPRA_PASSWORD, salt, 32) : null
+  if (salt.length !== 16 || hash?.length !== 32) throw new Error('Настройте пароль FileUpra на сервере.')
+  if (publicDemo && browserAccess) throw new Error('Доступ к рабочим данным несовместим с демонстрацией.')
   const { db, close } = openDatabase(env, { ephemeral: publicDemo })
   const failedLogins = new Map()
   const sessions = new Map()
@@ -93,7 +98,7 @@ export function createApi(env, { publicDemo = false, release } = {}) {
         response.setHeader('Access-Control-Allow-Origin', origin)
         response.setHeader('Vary', 'Origin')
       }
-      if (remoteAccess && remoteAccess.publicDemo !== true && (!remoteAccess.login || request.headers['tailscale-user-login'] !== remoteAccess.login)) {
+      if (remoteAccess && !publicDemo && !browserAccess && (!remoteAccess.login || request.headers['tailscale-user-login'] !== remoteAccess.login)) {
         throw new RequestError(403, 'Подключитесь к Tailscale с учётной записью, которой открыт доступ к УПРА.')
       }
       if (request.method === 'OPTIONS') {
@@ -116,7 +121,8 @@ export function createApi(env, { publicDemo = false, release } = {}) {
           response.setHeader('Retry-After', String(Math.ceil((attempt.until - now) / 1000)))
           throw new RequestError(429, 'Слишком много попыток. Подождите минуту и попробуйте снова.')
         }
-        if (body?.password !== (env.FILEUPRA_PASSWORD || '4')) {
+        if (typeof body?.password !== 'string' || !body.password || body.password.length > 1024 ||
+            !timingSafeEqual(scryptSync(body.password, salt, 32), hash)) {
           attempt.count++
           failedLogins.set(client, attempt)
           throw new RequestError(401, 'Неверный пароль.')

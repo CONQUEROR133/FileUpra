@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve, sep } from 'node:path'
 import { createApi } from './api.js'
@@ -13,14 +13,18 @@ if (!['127.0.0.1', '::1', 'localhost'].includes(localHost)) {
 }
 const localPort = Number(process.env.PORT || 8080)
 const remotePort = Number(process.env.FILEUPRA_REMOTE_PORT || 0)
+const accessPath = resolve(process.env.FILEUPRA_DATA_DIR || '.data', 'browser-access.json')
+const browserAccess = existsSync(accessPath) ? JSON.parse(readFileSync(accessPath, 'utf8')) : null
+if (browserAccess && (browserAccess.mode !== 'shared' || !/^[a-f0-9]{32}$/.test(browserAccess.salt)
+    || !/^[a-f0-9]{64}$/.test(browserAccess.hash))) throw new Error('Проверьте параметры доступа FileUpra.')
 let remoteAccess
 if (process.env.FILEUPRA_REMOTE_PORT) {
   const origin = process.env.FILEUPRA_WEB_ORIGIN?.trim()
   const login = process.env.FILEUPRA_TAILSCALE_USER?.trim()
-  const publicDemo = process.env.FILEUPRA_PUBLIC_DEMO === '1'
+  const publicDemo = !browserAccess && process.env.FILEUPRA_PUBLIC_DEMO === '1'
   const address = URL.parse(origin ?? '')
   if (!Number.isInteger(remotePort) || remotePort < 1024 || remotePort > 65535 || remotePort === localPort
-    || address?.protocol !== 'https:' || address.origin !== origin || (!publicDemo && !login)) {
+    || address?.protocol !== 'https:' || address.origin !== origin || (!browserAccess && !publicDemo && !login)) {
     throw new Error('Для Tailscale задайте отдельный FILEUPRA_REMOTE_PORT, HTTPS FILEUPRA_WEB_ORIGIN и FILEUPRA_TAILSCALE_USER.')
   }
   remoteAccess = { origin, login, publicDemo }
@@ -36,7 +40,7 @@ const types = new Map([
 ])
 
 const release = installedRelease(process.cwd())
-const api = createApi(process.env, { release })
+const api = createApi(process.env, { release, browserAccess })
 const server = createServer((request, response) => {
   void api.handle(request, response, () => {
     let pathname
@@ -74,7 +78,7 @@ server.listen(localPort, localHost, () => {
 })
 
 if (remoteAccess) {
-  const remoteApi = remoteAccess.publicDemo ? createApi({}, { publicDemo: true, release }) : api
+  const remoteApi = remoteAccess.publicDemo ? createApi({ FILEUPRA_PASSWORD: process.env.FILEUPRA_DEMO_PASSWORD }, { publicDemo: true, release }) : api
   const remoteServer = createServer((request, response) => {
     void remoteApi.handle(request, response, () => response.writeHead(404).end(), remoteAccess)
   })

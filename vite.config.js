@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
   const release = buildRelease(process.cwd(), env)
 
   async function attachApi(server) {
+    if (mode === 'test') return
     const { createApi } = await import('./server/api.js')
     const api = createApi(env, { release: releaseLabel(release) })
     server.middlewares.use(api.handle)
