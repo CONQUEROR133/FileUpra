@@ -95,8 +95,8 @@ function emptyState(title, message) {
   return `<div class="empty-state"><span class="empty-mark" aria-hidden="true">—</span><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(message)}</p></div></div>`
 }
 
-function metricCards(values) {
-  return targets.map(({ key, label, level }) => `
+function metricCards(values, fields = targets) {
+  return fields.map(({ key, label, level }) => `
     <article class="metric">
       <div class="metric-label">${label}<span class="metric-level">${level}</span></div>
       <div class="metric-value">${Number.isFinite(values?.[key]) ? currency.format(values[key]) : '—'}</div>
@@ -111,9 +111,15 @@ function targetAmount(value) {
 
 const goalPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 4 })
 
-function teamRows(people) {
+function teamRows(people, daily) {
   return people.map(employee => {
     const { name, remaining, status, values } = employee
+    const assignment = daily?.team.find(e=>e.name===name)
+    if (assignment) return `<tr>
+      <th scope="row"><button class="person-link" data-person="${escapeHtml(name)}">${escapeHtml(name)}</button></th>
+      <td data-label="Часы">${assignment.hours ?? '—'}</td>
+      <td data-label="План на час">${assignment.hours && Number.isFinite(daily.hourly) ? detailCurrency.format(daily.hourly) : '—'}</td>
+      <td data-label="Оборот"><strong>${Number.isFinite(assignment.target) ? detailCurrency.format(assignment.target) : assignment.hours===0 ? 'Выходной' : '—'}</strong></td></tr>`
     const note = status === 'no-shifts' ? 'Нет смен' : remaining ?? '—'
     return `<tr>
       <th scope="row"><button class="person-link" data-person="${escapeHtml(name)}">${escapeHtml(name)}</button>${employee.share != null
@@ -133,7 +139,7 @@ function balanceTable(balances) {
       return `<td>${targetAmount(value)}</td>`
     }).join('')}</tr>`
   }
-  return `<header class="panel-head"><h2>Осталось закрыть за месяц</h2></header>
+  return `<header class="panel-head"><h2>Осталось закрыть за месяц · 1С</h2></header>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Осталось закрыть за месяц">
     <table class="data-table balance-table" aria-label="Осталось закрыть за месяц">
       <thead><tr><th rowspan="2" scope="col">Сотрудник</th><th colspan="3" scope="colgroup">До 100% плана</th><th rowspan="2" scope="col">Оборот до 120%</th></tr>
@@ -160,6 +166,7 @@ function renderGoals(container) {
     <p class="status" data-status role="status"></p>
     <section class="panel" aria-labelledby="store-targets">
       <header class="panel-head"><h2 id="store-targets">Цели магазина на день</h2><span data-source class="person-meta"></span></header>
+      <div class="phase-switch" data-method hidden><button data-excel>По часам · Excel</button><button data-individual>Личные остатки</button></div>
       <div class="metrics-grid" data-metrics>${metricCards(null)}</div>
       <p class="table-note" data-weight hidden></p>
     </section>
@@ -182,11 +189,46 @@ function renderGoals(container) {
   let requestId = 0
   let refreshing = false
   let payload = null
+  let personal = false
+  const switcher = container.querySelector('[data-method]')
+  const currentPlan = () => !personal && payload?.daily
+  function drawPlan() {
+    const daily = currentPlan()
+    const result = payload
+    switcher.hidden = !result.daily
+    switcher.querySelector('[data-excel]').setAttribute('aria-pressed',String(!personal))
+    switcher.querySelector('[data-individual]').setAttribute('aria-pressed',String(personal))
+    const weight = container.querySelector('[data-weight]')
+    weight.hidden = !result.dayWeight
+    const source = container.querySelector('[data-source]')
+    if(daily) {
+      source.textContent = result.storeName+' · '+daily.source+' · '+(daily.usedDays?'по '+daily.usedDays+' дек.':'начало месяца')
+      container.querySelector('[data-metrics]').innerHTML = metricCards(daily.values,
+        [['turnover','Оборот'],['base','Основа'],['accessories','Аксессуары'],['serviceWork','Услуги'],['insurance','Страховки'],['services','Сервисы всего']].map(([key,label])=>({key,label,level:''})))
+      weight.textContent = 'Вес дня '+goalPercent.format(daily.weight)+' × остаток плана. Факт оборота '+(Number.isFinite(daily.fact)?currency.format(daily.fact):'—')+'. Часов продавцов '+daily.totalHours+'. Сервисы всего = услуги + страховки.'+
+        (daily.usedDays < Number(result.date.slice(-2))-1 ? ' Нет свежего факта за вчера. Цели предварительные.' : '')
+    } else {
+      source.textContent = [result.storeName, result.reportDate && `Показатели от ${dateLabel(result.reportDate)}`].filter(Boolean).join(' · ')
+      weight.textContent = result.dayWeight ? 'Вес дня '+goalPercent.format(result.dayWeight)+' месяца. Доля оставшегося плана '+goalPercent.format(result.dayWeight/result.remainingWeight)+'. У продавцов учитываются оставшиеся смены.' : ''
+      container.querySelector('[data-metrics]').innerHTML = metricCards(result.store?.values)
+    }
+    const summary=container.querySelector('[data-summary]')
+    const open=summary.querySelector('details')?.open
+    summary.innerHTML=insights(result,daily)
+    summary.hidden=!result.summary
+    if(open && summary.querySelector('details')) summary.querySelector('details').open=true
+    drawTeam()
+  }
+  switcher.onclick = event => {
+    if(!event.target.matches('button')) return
+    personal=event.target.hasAttribute('data-individual')
+    drawPlan()
+  }
 
   const copy=container.querySelector('[data-copy]')
   const copied=container.querySelector('[data-copied]')
   copy.onclick=async()=>{
-    const text=message(payload)
+    const text=message(payload,currentPlan())
     try { await navigator.clipboard.writeText(text); copied.textContent='Скопировано' }
     catch { prompt('Скопируйте текст целей',text) }
     setTimeout(()=>{copied.textContent=''},4000)
@@ -209,6 +251,12 @@ function renderGoals(container) {
       return
     }
 
+    const daily = currentPlan()
+    if (daily) {
+      team.innerHTML = `<div class="table-wrap"><table class="data-table goals-table"><thead><tr><th>Сотрудник</th><th>Часы</th><th>План на час</th><th>Оборот</th></tr></thead>
+      <tbody>${teamRows(employees,daily)}</tbody></table></div><p class="table-note">Оборот распределён по часам продавцов без управляющего. Смена 10М — 10 часов.</p>`
+      return
+    }
     team.innerHTML = `<div class="table-wrap"><table class="data-table goals-table">
       <thead><tr><th scope="col">Сотрудник</th><th scope="col">Осталось смен</th>
       ${employeeTargets.map(({ label, level }) => `<th scope="col">${label} <span>${level}</span></th>`).join('')}
@@ -227,30 +275,16 @@ function renderGoals(container) {
       const unchanged = payload && JSON.stringify(payload)===JSON.stringify(result)
       payload = result
       copy.disabled=!payload.store
-      const summary=container.querySelector('[data-summary]')
-      if(!unchanged) {
-        const open=summary.querySelector('details')?.open
-        summary.innerHTML=insights(result)
-        summary.hidden=!result.summary
-        if(open && summary.querySelector('details')) summary.querySelector('details').open=true
-      }
       const currentDay = dateLabel(result.date, fullDate)
       dayLabel.textContent = currentDay + (result.updatedAt ? ' · отчёт обновлён '+new Date(result.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' МСК':'')
-      const weight = container.querySelector('[data-weight]')
-      weight.hidden = !result.dayWeight
-      weight.textContent = result.dayWeight
-        ? `Вес дня — ${goalPercent.format(result.dayWeight)} месяца. Сегодня нужно выполнить ${goalPercent.format(result.dayWeight / result.remainingWeight)} оставшегося плана магазина. Для каждого продавца учитываются только его оставшиеся смены.`
-        : ''
-      container.querySelector('[data-metrics]').innerHTML = metricCards(result.store?.values)
       const balancePanel = container.querySelector('[data-balances]')
       balancePanel.hidden = !result.balances
       balancePanel.innerHTML = result.balances ? balanceTable(result.balances) : ''
-      container.querySelector('[data-source]').textContent = [result.storeName, result.reportDate && `Показатели от ${dateLabel(result.reportDate)}`].filter(Boolean).join(' · ')
       info.textContent = result.dayOne
         ? 'В первый день месяца формула Excel не рассчитывает цели продавцов.'
         : result.reportDate && !result.store ? 'Во вставке нет строки «Итого». Цели магазина появятся после её загрузки.' : ''
       if(result.summary?.stale) info.textContent+=' Данные старше вчерашнего дня. Проверьте дату отчёта.'
-      if(!unchanged) drawTeam()
+      if(!unchanged) drawPlan()
     } catch (error) {
       if (id !== requestId) return
       info.textContent = error.message

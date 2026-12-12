@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { dailyPlan } from '../src/model.js'
 import { accessManager } from './access.js'
 import { progressSummary } from '../src/model.js'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
@@ -52,6 +55,8 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
   if (salt.length !== 16 || hash?.length !== 32) throw new Error('Настройте пароль FileUpra на сервере.')
   if (publicDemo && browserAccess) throw new Error('Доступ к рабочим данным несовместим с демонстрацией.')
   const { db, close } = openDatabase(env, { ephemeral: publicDemo })
+  const planPath = resolve(env.FILEUPRA_DATA_DIR || '.data','december-plan.json')
+  const calendar = !publicDemo && existsSync(planPath) ? JSON.parse(readFileSync(planPath,'utf8')) : null
   const failedLogins = new Map()
   const sessions = new Map()
   const access = accessManager(db,sessions,RequestError)
@@ -178,6 +183,8 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
           updatedAt: report?.updatedAt ?? null,
           storeName: report?.store ?? '',
           ...calculateGoals(report, schedule, date),
+          daily: /архангельск/iu.test(report?.store) && report?.totals?.turnover?.plan === calendar?.plan
+            ? dailyPlan(calendar,date,getReport(month,new Date(Date.parse(date)-86400000).toISOString().slice(0,10)),schedule,report.employees) : null,
           summary: progressSummary(report,date,schedule),
           trend: db.prepare("SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact FROM report WHERE date BETWEEN ? AND ? ORDER BY date").all(month+'-01',date),
         })

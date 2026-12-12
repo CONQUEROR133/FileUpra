@@ -9,12 +9,12 @@ const amount = (name,value) => `<div><small>${name}</small><strong>${value}</str
 const metrics = {turnover:'Оборот',accessories:'Аксессуары',services:'Сервисы'}
 const difference = (a,b) => [a,b].every(Number.isFinite) ? money(a-b) : '—'
 
-export function insights(r) {
+export function insights(r,daily) {
   const s=r.summary
   if (!s) return ''
   const active=r.employees.filter(e=>e.shiftToday)
-  const target=r.store?.values.turnover
-  const sum=active.reduce((a,e)=>a+(e.values?.turnover ?? NaN),0)
+  const target=daily ? daily.values.turnover : r.store?.values.turnover
+  const sum=daily ? daily.team.reduce((a,e)=>a+(e.target??0),0) : active.reduce((a,e)=>a+(e.values?.turnover ?? NaN),0)
   const complete=active.length && !r.employees.some(e=>e.shiftToday==null) && Number.isFinite(sum)
   const cover=complete && target>0 ? sum/target*100 : null
   const facts=r.trend.filter(e=>Number.isFinite(e.fact))
@@ -34,7 +34,7 @@ export function insights(r) {
     ${facts.map(f=>`<circle cx="${x(+f.date.slice(-2))}" cy="${y(f.fact)}" r="3" fill="#16a481"><title>${date(f.date)} · ${money(f.fact)}</title></circle>`).join('')}
     ${[1,10,20,s.length].map(d=>`<text x="${x(d)}" y="104" fill="currentColor" text-anchor="middle" font-size="9">${d}</text>`).join('')}
   </svg><small>Пунктир — план, зелёные точки — факт на дату отчёта.</small></details>` : ''
-  return `<div class="numbers">
+  return `<h3>Сводка 1С · ${date(r.reportDate)}</h3><div class="numbers">
   ${amount('Выполнено',pct(s.plan>0 && Number.isFinite(s.fact) ? s.fact/s.plan*100 : null))}
   ${amount('Факт',money(s.fact))}${amount('План месяца',money(s.plan))}
   ${amount('Остаток',difference(s.plan,s.fact))}
@@ -46,13 +46,13 @@ export function insights(r) {
   ${graph}`
 }
 
-export function message(r) {
+export function message(r,daily) {
   const lines=['Цели на '+date(r.date),'Магазин']
-  for(const [k,label] of Object.entries(metrics)) lines.push(label+' — '+money(r.store?.values[k]))
+  for(const [k,label] of Object.entries(metrics)) lines.push(label+' — '+money(daily?daily.values[k]:r.store?.values[k]))
   lines.push('','Оборот по смене')
   const team=r.employees.filter(e=>e.shiftToday)
   const names=team.map(e=>e.name.split(' ')[1]||e.name)
-  team.forEach((e,i)=>lines.push((names.indexOf(names[i])===names.lastIndexOf(names[i])?names[i]:e.name)+' — '+money(e.values?.turnover)))
+  team.forEach((e,i)=>lines.push((names.indexOf(names[i])===names.lastIndexOf(names[i])?names[i]:e.name)+' — '+money(daily?daily.team.find(t=>t.name===e.name)?.target:e.values?.turnover)))
   if(!team.length) lines.push('Нет данных о смене')
   return lines.join('\n')
 }

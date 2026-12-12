@@ -299,3 +299,38 @@ export function progressSummary(report, date, schedule) {
     weighted: share && plan > 0 && Number.isFinite(fact) ? fact / share / plan * 100 : null,
     stale: Date.parse(date) - Date.parse(report.date) > 86400000 }
 }
+
+// «Магаз вес», 1220!D4:H34. Only sales through the preceding day reduce the plan.
+export function dailyPlan(config, date, previous, schedule, employees) {
+  if (!config || config.month !== '2026-12' || !date.startsWith('2026-12-')) return null
+  const day = Number(date.slice(-2))
+  const weight = decemberWeights[day - 1]
+  const { plan, rates, days } = config
+  const closed = Math.min(days.length, day - 1)
+  const useReport = previous?.date?.startsWith('2026-12-') && previous.date < date &&
+    Number(previous.date.slice(-2)) > closed && previous.totals?.turnover?.plan === plan
+  const fact = key => useReport ? previous.totals[key]?.fact
+    : days.slice(0, closed).reduce((sum, item) => sum + item[key], 0)
+  const goal = (key, target) => Number.isFinite(fact(key)) ? (target - fact(key)) * weight : null
+  const turnover = goal('turnover', plan)
+  const accessories = goal('accessories', plan * rates.accessories)
+  const serviceWork = goal('serviceWork', plan * rates.serviceWork)
+  const insurance = goal('insurance', plan * rates.insurance)
+  // The workbook uses a separate first-day formula for the main product.
+  const base = day === 1 ? turnover - serviceWork - accessories
+    : goal('base', plan * (1 - rates.accessories - rates.serviceWork - rates.insurance))
+  const services = [serviceWork, insurance].every(Number.isFinite) ? serviceWork + insurance
+    : useReport ? goal('services', plan * (rates.serviceWork + rates.insurance)) : null
+  const byKey = new Map((schedule?.rows ?? []).map(row=>[row.key,row.days]))
+  const team = employees.filter(e=>!e.manager).map(e=>{
+    const shifts = byKey.get(e.key)
+    const hours = shifts ? shiftHours(shifts[day-1]) ?? 0 : null
+    return { name:e.name, hours }
+  })
+  const totalHours = team.reduce((sum,e)=>sum+(e.hours??0),0)
+  const hourly = totalHours > 0 && Number.isFinite(turnover) ? turnover / totalHours : null
+  for (const e of team) e.target = e.hours > 0 && hourly !== null ? hourly * e.hours : null
+  return { weight, totalHours, hourly, team, values:{turnover,base,accessories,serviceWork,insurance,services},
+    usedDays: useReport ? Number(previous.date.slice(-2)) : closed,
+    source: useReport ? '1С' : 'Магаз вес', fact:fact('turnover') }
+}

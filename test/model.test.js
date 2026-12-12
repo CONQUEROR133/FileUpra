@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { progressSummary, calculateGoals, daysInMonth, employeeKey, parseReport, parseShift, validDate } from '../src/model.js'
+import { dailyPlan, progressSummary, calculateGoals, daysInMonth, employeeKey, parseReport, parseShift, validDate } from '../src/model.js'
 
 function clipboardRow(store, name, role, amounts) {
   const columns = Array(48).fill('')
@@ -278,4 +278,26 @@ test('прогноз по весам использует дату отчёта,
   assert.equal(summary.stale,false)
   assert.equal(progressSummary(report,'2026-12-13').stale,true)
   assert.equal(progressSummary({...report,date:'2027-01-11'},'2027-01-12').weighted,null)
+})
+
+test('план дня по книге — вес от остатка и часы продавцов без управляющего',()=>{
+  const cfg={month:'2026-12',plan:100000,rates:{accessories:.1,serviceWork:.04,insurance:.01},
+    days:[{turnover:10000,accessories:900,base:8500,serviceWork:500,insurance:100}]}
+  const team=[{key:'a'},{key:'b'},{key:'c'},{key:'d',manager:true}]
+  const schedule={rows:team.map(({key},i)=>({key,days:['',[8,'10М','!',8][i]]}))}
+  const r=dailyPlan(cfg,'2026-12-02',null,schedule,team)
+  assert.equal(r.totalHours,18)
+  assert.equal(r.values.turnover,90000*r.weight)
+  assert.equal(r.values.accessories,9100*r.weight)
+  assert.equal(r.values.serviceWork,3500*r.weight)
+  assert.equal(r.values.insurance,900*r.weight)
+  assert.equal(r.team[0].target,8*r.hourly)
+  assert.equal(r.team[1].target,10*r.hourly)
+  assert.equal(r.team[2].target,null)
+  assert.equal(dailyPlan(cfg,'2027-01-02',null,schedule,team),null)
+  const report={date:'2026-12-02',totals:{turnover:{plan:100000,fact:25000}}}
+  const next=dailyPlan(cfg,'2026-12-03',report,null,team)
+  assert.equal(next.values.turnover,75000*next.weight)
+  assert.equal(next.hourly,null)
+  assert.equal(dailyPlan(cfg,'2026-12-02',report,schedule,team).values.turnover,r.values.turnover)
 })
