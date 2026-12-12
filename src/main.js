@@ -1,6 +1,8 @@
 import './styles.css'
 import { renderGoals } from './dashboard.js'
 import './dashboard.css'
+import './growth.css'
+import { renderGrowth } from './growth-view.js'
 import { security, historyPanel } from './tools.js'
 import { parseReport, targets, today } from './model.js'
 import { renderPayroll } from './payroll-view.js'
@@ -265,6 +267,7 @@ function selectSection() {
   if (!token) return
   if (selected === 'schedule') void refreshRoster()
   if (selected === 'goals') void refreshGoals()
+  if (selected === 'growth') void refreshGrowth()
   if (selected === 'payroll') void refreshPayroll()
   if (selected === 'report') openReport()
   window.scrollTo(0, 0)
@@ -272,6 +275,7 @@ function selectSection() {
 
 
 const refreshGoals = renderGoals(document.querySelector('#goals'), api, () => Boolean(token))
+const refreshGrowth = renderGrowth(document.querySelector('#growth'), api)
 const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
 const refreshRoster = renderSchedule(document.querySelector('#schedule'), { api })
 const openReport = renderReport(document.querySelector('#report'))
