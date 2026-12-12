@@ -208,5 +208,9 @@ export function renderPayroll(container, { api, dateLabel }) {
   }
 
   container.querySelector('[data-payroll-refresh]').addEventListener('click', () => void refresh())
+  refresh.chooseSeller=key=>{
+    selectedEmployeeKey='seller:'+key
+    gameOpen=true
+  }
   return refresh
 }

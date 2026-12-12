@@ -7,6 +7,7 @@ import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
 import { calculatePayroll } from '../src/payroll.js'
 import { receiptQuality } from '../src/sales-analysis.js'
+import { gameSeason } from './game.js'
 import { shiftSnapshot } from '../src/pulse.js'
 
 class RequestError extends Error {
@@ -121,7 +122,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
     const daily = /архангельск/iu.test(opening?.store) && opening?.totals?.turnover?.plan === calendar?.plan
       ? dailyPlan(calendar,date,previous,schedule,opening.employees) : null
     const pulse = shiftSnapshot(date,opening,report,goals,daily)
-    return { schedule, goals, daily, pulse }
+    return { schedule, goals, daily, pulse, opening }
   }
 
   function respond(response, body, status = 200) {
@@ -195,6 +196,23 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         access.audit(request,'Выход')
         sessions.delete(token)
         return respond(response, { signedOut: true })
+      }
+      if (action === 'GET /api/game') {
+        const date=today()
+        const month=date.slice(0,7)
+        const rows=db.prepare(`SELECT * FROM report WHERE date BETWEEN ? AND ? ORDER BY date`)
+          .all(month+'-01',date).map(readReport).filter(r=>/(?:^|[^\p{L}])архангельск(?!\p{L})/iu.test(r.store))
+        const report=rows.at(-1)
+        if(!report)return respond(response,{empty:true})
+        const snapshot=r=>({date:r.date,report:r,...shiftData(r,r.date)})
+        const entries=rows.filter(r=>r.store===report.store).map(snapshot)
+        const prior=readReport(findPrior.get(month+'-01',report.date,report.date,report.revision,report.updatedAt,report.store))
+        const schedule=entries.at(-1).schedule
+        const settings=readPayrollSettings(db,report.store)
+        return respond(response,gameSeason({date,entries,schedule,prior,
+          priorShift:prior?.date===date?snapshot(prior):null,
+          todayGoals:report.date===date?null:shiftData(report,date),
+          payroll:calculatePayroll(report,schedule,date,settings).rows,bands:settings.seller.bands}))
       }
       if (action === 'GET /api/growth') {
         const date = today()

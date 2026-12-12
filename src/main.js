@@ -1,10 +1,12 @@
 import './styles.css'
+import { renderGame } from './game-view.js'
 import { renderGoals } from './dashboard.js'
 import './dashboard.css'
 import './analysis.css'
 import { receiptQuality } from './sales-analysis.js'
 import { qualityView } from './analysis-view.js'
 import './growth.css'
+import './game.css'
 import { renderGrowth } from './growth-view.js'
 import { security, historyPanel } from './tools.js'
 import { parseReport, targets, today } from './model.js'
@@ -270,6 +272,7 @@ function selectSection() {
   if (!token) return
   if (selected === 'schedule') void refreshRoster()
   if (selected === 'goals') void refreshGoals()
+  if (selected === 'game') void refreshGame()
   if (selected === 'growth') void refreshGrowth()
   if (selected === 'payroll') void refreshPayroll()
   if (selected === 'report') openReport()
@@ -280,6 +283,10 @@ function selectSection() {
 const refreshGoals = renderGoals(document.querySelector('#goals'), api, () => Boolean(token))
 const refreshGrowth = renderGrowth(document.querySelector('#growth'), api, () => Boolean(token))
 const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
+const refreshGame = renderGame(document.querySelector('#game'),api,key=>{
+  refreshPayroll.chooseSeller(key)
+  location.hash='payroll'
+})
 const refreshRoster = renderSchedule(document.querySelector('#schedule'), { api })
 const openReport = renderReport(document.querySelector('#report'))
 logout.addEventListener('click', async () => {
