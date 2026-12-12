@@ -182,3 +182,44 @@ test('1С — выплаты с доплатой, прогноз и нулево
   assert.equal(manager.forecast.bonus,0)
   assert.equal(manager.payment.actual,50000)
 })
+
+test('Короткая 1С — без премии и с её прогнозом, без вымышленной разбивки',()=>{
+  const short = fields=>reportRow(fields).slice(0,23).join('\t')
+  const shop = 'Тест Архангельск'
+  const report = parseReport([
+    short({0:shop,1:'Руководитель',2:'Управляющий',21:30000}),
+    short({0:shop,1:'Сотрудник',2:'Продавец',3:160,4:1,5:1000000,6:800000,7:80,8:95,
+      13:2000,14:1800,15:90,16:75,17:1000,18:800,19:80,20:90,21:'12345,67',22:'1234,56'}),
+    short({0:'Итого',5:10000000,6:2000000,7:20,8:90,15:50,16:90,19:50,20:80}),
+  ].join('\n'))
+  const calculate = ()=>compute(report,null,'2026-12-12',north).rows
+  const [seller,manager] = calculate()
+  assert.equal(seller.payment.actual,12345.67)
+  assert.equal(seller.payment.total,11111.11)
+  assert.equal(seller.payment.regular,null)
+  assert.equal(seller.payment.overtime,null)
+  assert.equal(seller.payment.holiday,null)
+  assert.ok(Number.isFinite(seller.forecast.bonus))
+  assert.equal(seller.payment.forecast,11111.11+seller.forecast.bonus)
+  assert.equal(manager.actual.bonus,0)
+  assert.equal(manager.payment.total,30000)
+  assert.equal(manager.payment.forecast,30000+manager.forecast.bonus)
+  const pay=report.employees[1].payroll
+  pay.bonus=0
+  assert.equal(calculate()[0].payment.total,12345.67)
+  pay.bonus=13000
+  assert.equal(calculate()[0].payment.total,null)
+  pay.bonus=null
+  assert.equal(calculate()[0].payment.total,null)
+  pay.total=null
+  assert.equal(calculate()[0].payment.forecast,null)
+})
+
+test('Полная 1С — приоритет фактических начислений и исходного итога',()=>{
+  const report=parseReport([supervisor,sellers[0],total].map(row=>row.join('\t')).join('\n'))
+  Object.assign(report.employees[1].payroll,{total:9000,bonus:1000,forecastBonus:0})
+  const pay=calculatePayroll(report,null,date).rows[0].payment
+  assert.equal(pay.total,175.25)
+  assert.equal(pay.actual,9000)
+  assert.equal(pay.forecast,175.25)
+})

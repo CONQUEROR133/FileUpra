@@ -1061,6 +1061,23 @@ body {
 .pay-total { font-weight: 700; }
 .pay-actual { border-inline-start: 1px solid var(--hairline); background: #eff8f4; font-weight: 700; color: #155c49; }
 .pay-forecast { background: #f5f2fb; color: #524580; }
+.pay-note {margin:0;padding:12px 16px;color:var(--muted);font-size:.875rem;line-height:1.45}
+.payroll-results {grid-template-columns:minmax(0,1fr)}
+.payroll-results > *, .salary-overview label {min-width:0}
+.salary-overview select {max-width:100%}
+@media(max-width:35.2rem) {
+  .salary-overview label {display:grid;gap:6px;width:100%}
+  .salary-overview select {width:100%;margin-left:0;min-width:0}
+  #payroll .phase-switch button {min-width:0;padding-inline:.25rem;font-size:.875rem}
+  .payroll-table .pay-total {grid-column:1/-1}
+  .payroll-panel .payroll-table tbody td {overflow-wrap:anywhere}
+}
+@media(max-width:23rem) {
+  #payroll .payroll-panel[aria-labelledby="payroll-hours"] tbody tr {grid-template-columns:minmax(0,1fr)}
+  #payroll .payroll-panel[aria-labelledby="payroll-hours"] td {display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.875rem}
+  #payroll .payroll-panel[aria-labelledby="payroll-hours"] td::before {max-width:48%}
+  #payroll .salary-amount {font-size:1.6rem}
+}
 @media (max-width: 35.2rem) {
   .payroll-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .payroll-table, .payroll-table tbody { display: block; }

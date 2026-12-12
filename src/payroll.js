@@ -34,13 +34,21 @@ function sources(data) {
   return [data?.bonus, data?.forecastBonus, data?.total].map(n => Number.isFinite(n) ? '1С' : 'Расчёт')
 }
 
-function payment(hours, actual, forecast) {
-  const [regular = null, overtime = null, holiday = null] = hours ?? []
-  const total = [regular, overtime, holiday].every(Number.isFinite) ? regular + overtime + holiday : null
+function payment(payroll, actual, forecast) {
+  const [regular = null, overtime = null, holiday = null] = payroll?.hours ?? []
+  const imported = payroll?.total
+  const detailed = [regular, overtime, holiday].every(Number.isFinite)
+  // Short 1C exports include the gross payout and final bonus, but no split of hours.
+  // A blank bonus can be treated as zero only when the KPI calculation confirms zero.
+  const derive = !detailed && Number.isFinite(imported) && Number.isFinite(actual)
+    && (Number.isFinite(payroll.bonus) || actual === 0) && imported >= actual
+  const total = detailed ? regular + overtime + holiday
+    : derive ? (Math.round(imported * 100) - Math.round(actual * 100)) / 100 : null
   return {
     regular, overtime, holiday, total,
-    actual: total !== null && actual !== null ? total + actual : null,
-    forecast: total !== null && forecast !== null ? total + forecast : null,
+    ...(derive && { derived: true }),
+    actual: Number.isFinite(imported) ? imported : total !== null && Number.isFinite(actual) ? total + actual : null,
+    forecast: total !== null && Number.isFinite(forecast) ? total + forecast : null,
   }
 }
 
@@ -91,8 +99,7 @@ export function calculatePayroll(report, schedule, date, settings) {
     }
     const forecast = results(forecastRates, grade, settings.seller.bands)
     if (Number.isFinite(payroll?.forecastBonus)) forecast.bonus = payroll.forecastBonus
-    const pay = payment(payroll?.hours, actual.bonus, forecast.bonus)
-    if (Number.isFinite(payroll?.total)) pay.actual = payroll.total
+    const pay = payment(payroll, actual.bonus, forecast.bonus)
     needsReport ||= pay.actual === null || (!waitingForShifts && pay.forecast === null)
     const planned = shiftsByName.get(key)
     const future = planned?.slice(elapsed + 1).filter(isWorkShift).reduce((sum,s) => sum + shiftHours(s),0)
@@ -121,8 +128,7 @@ export function calculatePayroll(report, schedule, date, settings) {
   const forecast = results(storeForecast, managerGrade, settings.manager.bands)
   if (Number.isFinite(manager?.bonus)) actual.bonus = manager.bonus
   if (Number.isFinite(manager?.forecastBonus)) forecast.bonus = manager.forecastBonus
-  const managerPayment = payment(manager?.hours, actual.bonus, forecast.bonus)
-  if (Number.isFinite(manager?.total)) managerPayment.actual = manager.total
+  const managerPayment = payment(manager, actual.bonus, forecast.bonus)
   rows.push({ key: 'manager', name: 'УПР', sources: sources(manager), kpiSources: metrics.map(k => Number.isFinite(report.storeForecast?.[k]) && settings.manager.useStoreTotals ? '1С' : 'по дням'), grade: managerGrade, metrics: report.totals, actual, forecast, payment: managerPayment })
 
   const managerPay = rows.at(-1).payment

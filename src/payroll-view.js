@@ -6,13 +6,17 @@ const wholeRubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 })
 const rateKeys = ['turnover', 'accessories', 'services']
 const rateHeaders = ['Оборот', 'Аксессуары', 'Сервисы', 'Премия']
-const payColumns = [
+const hourColumns = [
   ['regular', 'За часы'],
   ['overtime', 'За переработки'],
   ['holiday', 'За праздники'],
-  ['total', 'Итого'],
-  ['actual', 'Итого с премией факт'],
-  ['forecast', 'Итого с премией прогноз'],
+]
+const payColumns = [
+  ['total', 'Без премии'],
+  ['bonus', 'Премия по факту'],
+  ['forecastBonus', 'Прогноз премии'],
+  ['actual', 'Итого по факту'],
+  ['forecast', 'Итого с прогнозом премии'],
 ]
 
 const format = (number, formatter) => Number.isFinite(number) ? formatter.format(number) : '—'
@@ -37,9 +41,10 @@ function rateCell(value, amount, label) {
     <span>${format(amount, wholeRubles)}</span>${planTrack(value)}</td>`
 }
 
-function table(id, label, columns, rows, cells) {
+function table(id, label, columns, rows, cells, note = '') {
   return `<section class="panel payroll-panel" aria-labelledby="${id}">
     <header class="panel-head"><h3 id="${id}">${label}</h3></header>
+    ${note}
     <div class="table-wrap" tabindex="0" role="region" aria-labelledby="${id}">
       <table class="data-table payroll-table">
         <thead><tr><th scope="col">Сотрудник</th>${columns.map(column => `<th scope="col">${column}</th>`).join('')}</tr></thead>
@@ -47,6 +52,24 @@ function table(id, label, columns, rows, cells) {
       </table>
     </div>
   </section>`
+}
+
+function salaryTable(rows) {
+  const detail = hourColumns.filter(([key])=>rows.some(row=>Number.isFinite(row.payment[key])))
+  const columns = [...detail,...payColumns]
+  const notes = []
+  if (rows.some(row=>row.payment.derived)) {
+    notes.push('Без премии — итог 1С за вычетом фактической премии. Для разбивки по часам и доплатам нужен полный отчёт 1С.')
+    if (rows.some(row=>row.payment.derived && row.sources[0] !== '1С')) {
+      notes.push('Для строк без премии в 1С использована расчётная премия 0 ₽.')
+    }
+  }
+  notes.push('В прогнозе меняется только премия. Будущие часы сюда не входят.')
+  return table('payroll-hours','Зарплата',columns.map(([,label])=>label),rows,row=>{
+    const values = {...row.payment, bonus:row.actual.bonus, forecastBonus:row.forecast.bonus}
+    return columns.map(([key,label])=>
+      `<td class="pay-${key}" data-label="${label}">${format(values[key],currency)}</td>`).join('')
+  },`<p class="pay-note">${notes.join(' ')}</p>`)
 }
 
 function forecastAmount(row, key) {
@@ -65,9 +88,9 @@ function performanceTable(phase, title, rows) {
 function employeeSummary(row) {
   const measures = [
     ...(Number.isFinite(row.grade) ? [['Целевая премия', row.grade]] : []),
-    ['Оплата за часы', row.payment.total],
+    [row.payment.derived ? 'Без премии · расчёт' : 'Часы и доплаты', row.payment.total],
     ['Премия по факту', row.actual.bonus],
-    ['Начислено за часы + прогноз премии', row.payment.forecast],
+    ['Итого с прогнозом премии', row.payment.forecast],
     ...(Number.isFinite(row.monthPay) ? [['Оценка за месяц с учётом ещё '+row.future+' ч',row.monthPay]] : []),
   ]
   return `<strong class="salary-amount">${format(row.payment.actual, currency)}</strong>
@@ -142,8 +165,7 @@ export function renderPayroll(container, { api, dateLabel }) {
           ${performanceTable('actual', 'Факт', rows)}
           ${performanceTable('forecast', 'Прогноз', rows)}
         </div>
-        ${table('payroll-hours', 'Часы', payColumns.map(([, label]) => label), rows, row =>
-          payColumns.map(([key, label]) => `<td class="pay-${key}" data-label="${label}">${format(row.payment[key], currency)}</td>`).join(''))}`
+        ${salaryTable(rows)}`
       calculator(output,result)
       function changePhase(key){
         phase=key
