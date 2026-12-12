@@ -26,9 +26,45 @@ const date = '2026-11-29'
 const db = new DatabaseSync(':memory:')
 db.exec(readFileSync(new URL('../server/payroll-schema.sql', import.meta.url), 'utf8'))
 const settings = readPayrollSettings(db)
+const north = readPayrollSettings(db, 'Магазин Архангельск')
+assert.deepEqual(readPayrollSettings(db, 'Samsung Мурманск Молл'), settings)
 db.close()
 settings.shiftForecastKey = employeeKey(sellers[4][1])
 const calculatePayroll = (report, schedule, date) => compute(report, schedule, date, settings)
+
+test('Архангельск — границы всех грейдов управляющего и независимость ставок продавцов', () => {
+  assert.equal(north.region, 'Архангельск')
+  assert.deepEqual(north.seller, settings.seller)
+  const report = parseReport([supervisor, ...sellers, total].map(row => row.join('\t')).join('\n'))
+  report.storeRates.turnover = 100
+  const plans = [5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30, 35]
+  const amounts = [42500, 46750, 51000, 59500, 68000, 76500, 85000, 93500, 102000, 110500]
+  for (const [i, plan] of plans.entries()) {
+    for (const delta of [-1, 0, 1]) {
+      report.totals.turnover.plan = plan * 1e6 + delta
+      const manager = compute(report, null, date, north).rows.at(-1)
+      assert.equal(manager.actual.bonus, amounts[delta < 0 ? i - 1 : i] ?? 0)
+    }
+  }
+})
+
+test('Архангельск — прогноз от итоговой строки и полные пункты оборота', () => {
+  const report = parseReport([supervisor, ...sellers, total].map(row => row.join('\t')).join('\n'))
+  report.date = '2026-12-03'
+  report.totals = {
+    turnover: { plan: 20000000, fact: 1400000 },
+    accessories: { plan: 2000000, fact: 80000 },
+    services: { plan: 1000000, fact: 60000 },
+  }
+  report.storeRates = { turnover: 7, accessories: 4, services: 6 }
+  const manager = () => compute(report, null, '2026-12-12', north).rows.at(-1)
+  assert.equal(manager().actual.bonus, 0)
+  assert.equal(manager().forecast.bonus.toFixed(2), '52931.88')
+  for (const [turnover, expected] of [[80.99, 0], [90, 20655], [95.99, 44752.5], [110, 75735]]) {
+    report.storeRates = { turnover, accessories: 90, services: 90 }
+    assert.ok(Math.abs(manager().actual.bonus - expected) < 1e-8)
+  }
+})
 
 test('двум продавцам с одним именем соответствуют разные ключи и выплаты после перестановки строк', () => {
   const first = [...sellers[0]]
@@ -127,4 +163,21 @@ test('различает старый отчёт и отсутствие гра�
 
   const legacy = { ...report, employees: report.employees.map(({ payroll, ...rest }) => rest) }
   assert.deepEqual(calculatePayroll(legacy, null, date), { rows: [], needsReport: true })
+})
+
+test('1С — выплаты с доплатой, прогноз и нулевой прогноз управляющего по итогу', () => {
+  const header = reportRow({0:'Магазин',1:'Продавец',25:'Страховки'})
+  const sub = reportRow({5:'Персональный план',6:'Факт продаж',34:'Премия прогноз',35:'Сумма премии база'})
+  const boss = reportRow({0:'Магазин Архангельск',1:'Упр',2:'Управляющий',29:50000,35:85000,36:50000})
+  const person = reportRow({0:boss[0],1:'Тест',2:'Продавец',29:9900.5,30:500.5,34:60000.25,35:90000,36:9400})
+  const receipt = reportRow({0:'Реализация товаров и услуг 1'})
+  const sum = reportRow({0:'Итого',5:20000000,6:5000000,7:25,8:77.2,13:2000000,14:500000,15:25,16:65,17:1000000,18:100000,19:10})
+  const r = parseReport([header,sub,boss,person,receipt,sum].map(row=>row.join('\t')).join('\n'))
+  const [seller, manager] = compute(r,null,'2026-12-11',north).rows
+  assert.equal(seller.actual.bonus,500.5)
+  assert.equal(seller.forecast.bonus,60000.25)
+  assert.equal(seller.payment.actual,9900.5)
+  assert.equal(seller.payment.forecast.toFixed(2),'69400.25')
+  assert.equal(manager.forecast.bonus,0)
+  assert.equal(manager.payment.actual,50000)
 })

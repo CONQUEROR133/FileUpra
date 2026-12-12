@@ -107,12 +107,15 @@ function targetAmount(value) {
   return `<span class="amount">${currency.format(value)}</span>`
 }
 
+const goalPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 4 })
+
 function teamRows(people) {
   return people.map(employee => {
     const { name, remaining, status, values } = employee
     const note = status === 'no-shifts' ? 'Нет смен' : remaining ?? '—'
     return `<tr>
-      <th scope="row"><span class="person-name">${escapeHtml(name)}</span></th>
+      <th scope="row"><span class="person-name">${escapeHtml(name)}</span>${employee.share != null
+        ? `<span class="person-meta">${employee.shiftToday ? goalPercent.format(employee.share) + ' остатка' : 'Сегодня выходной'}</span>` : ''}</th>
       <td data-label="Осталось смен"><span class="shift-count">${note}</span></td>
       ${employeeTargets.map(({ key, label, level }) => `<td data-label="${label} ${level}">${targetAmount(values?.[key])}</td>`).join('')}
     </tr>`
@@ -156,6 +159,7 @@ function renderGoals(container) {
     <section class="panel" aria-labelledby="store-targets">
       <header class="panel-head"><h2 id="store-targets">Цели магазина на день</h2><span data-source class="person-meta"></span></header>
       <div class="metrics-grid" data-metrics>${metricCards(null)}</div>
+      <p class="table-note" data-weight hidden></p>
     </section>
     <section class="panel" aria-labelledby="staff-targets">
       <header class="panel-head">
@@ -206,6 +210,11 @@ function renderGoals(container) {
       payload = result
       const currentDay = dateLabel(result.date, fullDate)
       dayLabel.textContent = currentDay
+      const weight = container.querySelector('[data-weight]')
+      weight.hidden = !result.dayWeight
+      weight.textContent = result.dayWeight
+        ? `Вес дня — ${goalPercent.format(result.dayWeight)} месяца. Сегодня нужно выполнить ${goalPercent.format(result.dayWeight / result.remainingWeight)} оставшегося плана магазина. Для каждого продавца учитываются только его оставшиеся смены.`
+        : ''
       container.querySelector('[data-metrics]').innerHTML = metricCards(result.store?.values)
       const balancePanel = container.querySelector('[data-balances]')
       balancePanel.hidden = !result.balances

@@ -63,6 +63,7 @@ function performanceTable(phase, title, rows) {
 
 function employeeSummary(row) {
   const measures = [
+    ...(Number.isFinite(row.grade) ? [['Целевая премия', row.grade]] : []),
     ['Оплата за часы', row.payment.total],
     ['Премия по факту', row.actual.bonus],
     ['С премией по прогнозу', row.payment.forecast],
@@ -114,6 +115,9 @@ export function renderPayroll(container, { api, dateLabel }) {
       }
 
       const notices = []
+      if (result.settings.region === 'Архангельск') {
+        notices.push('Приоритет у сумм 1С. Без них для управляющего используются грейд Архангельска, аксессуары и сервисы, для продавцов — предварительный расчёт V2.')
+      }
       if (result.dayOne) notices.push('Прогноз управляющего появится со второго дня месяца при наличии данных.')
       if (result.needsReport) notices.push('Для пустых значений проверьте строку «Итого» и колонки выполнения, прогноза и выплат за часы в полном отчёте.')
       if (result.needsSchedule) notices.push('Для прогноза по сменам нужен график с отработанной сменой до даты отчёта.')

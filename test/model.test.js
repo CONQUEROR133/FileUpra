@@ -232,3 +232,40 @@ test('считает оставшиеся дни в пределах выбра�
   assert.equal(leapYear.store.remainingDays, 1)
   assert.equal(validDate('2026-02-29'), false)
 })
+
+test('веса 12 декабря 2026 применяются к остатку всех целей и не меняют баланс', () => {
+  const store = clipboardRow('Итого', '', '', [20000000,5000000,2000000,500000,1000000,100000])
+  const report = parseReport([seller,store].join('\n'))
+  const r = calculateGoals(report, null, '2026-12-12')
+  assert.deepEqual(Object.values(r.store.values).map(v=>v.toFixed(2)), ['781583.24','78158.32','46894.99','990005.44'])
+  assert.equal(r.balances.store.turnover,15000000)
+  assert.equal(r.employees[0].status,'missing-schedule')
+  for (const month of ['2025-12','2027-01','2027-12']) {
+    const other = calculateGoals(report,null,month+'-12')
+    assert.equal(other.store.values.turnover,15000000/20)
+    assert.equal(other.dayWeight,undefined)
+  }
+})
+
+test('декабрь — только свои смены, включая 10М, в последнюю смену весь остаток', () => {
+  const report = parseReport([seller,totals].join('\n'))
+  const schedule = scheduleFor('2026-12',[[1,8],[12,'10М'],[13,'!'],[14,0],[31,8]])
+  const goal = d => calculateGoals(report,schedule,'2026-12-'+String(d).padStart(2,'0'))
+  assert.equal(goal(1).employees[0].remaining,3)
+  const person=goal(12).employees[0]
+  assert.equal(person.remaining,2)
+  assert.ok(Math.abs(person.values.turnover - (-160 * 0.041060813506289595 / (0.041060813506289595 + 0.0609911961283753))) < 1e-10)
+  assert.equal(goal(13).employees[0].values,null)
+  assert.equal(goal(14).employees[0].values,null)
+  assert.deepEqual(goal(31).employees[0].values,goal(31).balances.employees[0].values)
+  assert.deepEqual(goal(31).store.values,goal(31).balances.store)
+  let sum = 0
+  for (let i=1;i<=31;i++) {
+    const result = goal(i)
+    sum += result.dayWeight
+    assert.ok(Math.abs(result.store.values.turnover - 500 * result.dayWeight)<1e-9)
+    report.totals.turnover.fact += result.store.values.turnover
+  }
+  assert.ok(Math.abs(sum-1)<1e-12)
+  assert.ok(Math.abs(report.totals.turnover.fact-2000)<1e-9)
+})

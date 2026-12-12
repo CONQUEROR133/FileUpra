@@ -59,13 +59,25 @@ export function openDatabase(env, { ephemeral = false } = {}) {
   }
 }
 
-export function readPayrollSettings(db) {
+// «Мотивация Розницы 2026», слайд 9. Только для управляющего.
+const arkhangelskGrades = [
+  [0, 0], [5000000, 42500], [7500000, 46750], [10000000, 51000],
+  [12500000, 59500], [15000000, 68000], [17500000, 76500],
+  [20000000, 85000], [25000000, 93500], [30000000, 102000], [35000000, 110500],
+]
+
+export function readPayrollSettings(db, store = '') {
   const config = db.prepare('SELECT region, staff_count AS staffCount, shift_forecast_key AS shiftForecastKey FROM payroll_config WHERE id = 1').get()
   if (!config) throw new Error('В базе отсутствуют параметры мотивации.')
   const grades = db.prepare('SELECT role, minimum, amount FROM payroll_grade ORDER BY minimum').all()
   const bands = db.prepare('SELECT role, start_percent AS start, rate FROM payroll_band ORDER BY start_percent').all()
   for (const role of ['manager', 'seller']) {
     config[role] = { grades: grades.filter(row => row.role === role), bands: bands.filter(row => row.role === role) }
+  }
+  if (/(?:^|[^\p{L}])архангельск(?:$|[^\p{L}])/iu.test(store)) {
+    config.region = 'Архангельск'
+    config.manager.grades = arkhangelskGrades.map(([minimum, amount]) => ({ role: 'manager', minimum, amount }))
+    config.manager.useStoreTotals = true
   }
   return config
 }

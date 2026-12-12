@@ -154,7 +154,7 @@ export function createApi(env, { publicDemo = false, release } = {}) {
         const date = today()
         const month = date.slice(0, 7)
         const report = getReport(month, date)
-        const settings = readPayrollSettings(db)
+        const settings = readPayrollSettings(db, report?.store)
         respond(response, {
           reportDate: report?.date ?? null,
           settings: { region: settings.region, staffCount: settings.staffCount },

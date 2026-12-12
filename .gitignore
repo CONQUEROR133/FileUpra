@@ -4,3 +4,10 @@ dist/
 .env
 .env.local
 .data/
+.env.*
+!.env.example
+*.sqlite*
+*.xlsx
+*.xls
+*.pptx
+*.pdf

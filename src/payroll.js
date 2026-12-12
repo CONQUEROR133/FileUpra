@@ -71,10 +71,11 @@ export function calculatePayroll(report, schedule, date, settings) {
   const distributed = sellerDistributedPlans(sellers, storePlan)
   const gradePerSeller = lookupGrade(storePlan / settings.staffCount, settings.seller.grades)
   const rows = sellers.map(({ key, name, payroll, metrics: personalMetrics }, index) => {
-    const grade = distributed && gradePerSeller !== null
+    const grade = Number.isFinite(payroll?.grade) ? payroll.grade : distributed && gradePerSeller !== null
       ? gradePerSeller * settings.staffCount * (distributed.plans[index] / distributed.total)
       : null
     const actual = results(rateFractions(payroll?.actual), grade, settings.seller.bands)
+    if (Number.isFinite(payroll?.bonus)) actual.bonus = payroll.bonus
     let forecastRates = rateFractions(payroll?.forecast)
     let waitingForShifts = false
     if (key === settings.shiftForecastKey || metrics.every(metric => forecastRates[metric] === null)) {
@@ -85,23 +86,35 @@ export function calculatePayroll(report, schedule, date, settings) {
       forecastRates = projectedRates(personalMetrics, completed, shifts.filter(isWorkShift).length)
     }
     const forecast = results(forecastRates, grade, settings.seller.bands)
+    if (Number.isFinite(payroll?.forecastBonus)) forecast.bonus = payroll.forecastBonus
     const pay = payment(payroll?.hours, actual.bonus, forecast.bonus)
+    if (Number.isFinite(payroll?.total)) pay.actual = payroll.total
     needsReport ||= pay.actual === null || (!waitingForShifts && pay.forecast === null)
     return { key: `seller:${key}`, name, metrics: personalMetrics, actual, forecast, payment: pay }
   })
 
   const storeMetrics = Object.fromEntries(metrics.map(key => [key, {
     plan: report.totals?.[key].plan,
-    fact: report.employees.every(employee => Number.isFinite(employee.metrics[key].fact))
+    fact: settings.manager.useStoreTotals && Number.isFinite(report.totals?.[key]?.fact)
+      ? report.totals[key].fact
+      : report.employees.every(employee => Number.isFinite(employee.metrics[key].fact))
       ? report.employees.reduce((sum, employee) => sum + employee.metrics[key].fact, 0)
       : report.totals?.[key].fact,
   }]))
+  const manager = report.employees.find(employee => employee.manager)?.payroll
   const storeForecast = projectedRates(storeMetrics, elapsed, length)
-  const managerGrade = lookupGrade(storePlan, settings.manager.grades)
+  if (settings.manager.useStoreTotals && elapsed > 0) {
+    const imported = rateFractions(report.storeForecast)
+    for (const key of metrics) storeForecast[key] = imported[key] ?? storeForecast[key]
+  }
+  const managerGrade = Number.isFinite(manager?.grade) ? manager.grade : lookupGrade(storePlan, settings.manager.grades)
   const actual = results(rateFractions(report.storeRates), managerGrade, settings.manager.bands)
   const forecast = results(storeForecast, managerGrade, settings.manager.bands)
-  const managerHours = report.employees.find(employee => employee.manager)?.payroll?.hours
-  rows.push({ key: 'manager', name: 'УПР', metrics: report.totals, actual, forecast, payment: payment(managerHours, actual.bonus, forecast.bonus) })
+  if (Number.isFinite(manager?.bonus)) actual.bonus = manager.bonus
+  if (Number.isFinite(manager?.forecastBonus)) forecast.bonus = manager.forecastBonus
+  const managerPayment = payment(manager?.hours, actual.bonus, forecast.bonus)
+  if (Number.isFinite(manager?.total)) managerPayment.actual = manager.total
+  rows.push({ key: 'manager', name: 'УПР', grade: managerGrade, metrics: report.totals, actual, forecast, payment: managerPayment })
 
   const managerPay = rows.at(-1).payment
   needsReport ||= managerPay.actual === null || (elapsed > 0 && managerPay.forecast === null)

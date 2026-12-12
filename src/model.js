@@ -8,7 +8,7 @@ export const targets = [
 const legacyColumns = { turnover: 5, accessories: 13, services: 17 }
 const summaryColumns = { turnover: 5, base: 9, accessories: 13, services: 17 }
 const detailedColumns = { ...summaryColumns, serviceWork: 21, insurance: 25 }
-const receiptLabel = /^чек\s+ккм\s+/iu
+const receiptLabel = /^(?:чек\s+ккм|реализация товаров и услуг)\s+/iu
 const decimal = /^[+−-]?\d+(?:[,.]\d+)?$/
 const storeCalendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow', dateStyle: 'short' })
 
@@ -118,6 +118,8 @@ function reportLayout(rows) {
 export function parseReport(text) {
   const rows = text.split(/\r\n|\n|\r/).map(clipboardCells)
   const { margin, width, columns, payoutColumn } = reportLayout(rows)
+  const extended = columns === detailedColumns && rows.some(row =>
+    /^премия прогноз$/iu.test(row[margin + 34]) && /^сумма премии база$/iu.test(row[margin + 35]))
   const employees = []
   const seen = new Set()
   let store = ''
@@ -176,7 +178,9 @@ export function parseReport(text) {
         ...(columns !== legacyColumns && {
           total: reportNumber(cells[payoutColumn]), bonus: reportNumber(cells[payoutColumn + 1]),
         }),
-        hours: columns === legacyColumns ? [28, 29, 30].map(column => reportNumber(cells[column])) : [],
+        ...(extended && { forecastBonus: reportNumber(cells[34]), grade: reportNumber(cells[35]) }),
+        hours: extended ? [reportNumber(cells[36]), ...[37, 38].map(i => cells[i] ? reportNumber(cells[i]) : 0)]
+          : columns === legacyColumns ? [28, 29, 30].map(column => reportNumber(cells[column])) : [],
       },
     }
     employees.push(currentEmployee)
@@ -206,12 +210,27 @@ export function isWorkShift(value) {
   return shiftHours(value) !== null
 }
 
-function calculateTargets(metrics, remaining = 1) {
+// «Веса декабрь 2026.xlsx», Лист1!B1:B31. Индекс 0 соответствует 1 декабря.
+const decemberWeights = [
+  0.01939291415813341, 0.011162032763837624, 0.015338223047814032,
+  0.019130679415122965, 0.029936627527963375, 0.024877425724853297,
+  0.020123372584930924, 0.016199092640798336, 0.01408202710883259,
+  0.01940581700718448, 0.022320301931211296, 0.041060813506289595,
+  0.029947540938224475, 0.0144456050124239, 0.024212811970413285,
+  0.026834143314429487, 0.02553016970773663, 0.026596616199898237,
+  0.0640395308544101, 0.04863340165188646, 0.02665843730727758,
+  0.021378077485543507, 0.026963059236874393, 0.03641605389084635,
+  0.04476159116996912, 0.06282074153856353, 0.05637561870078736,
+  0.0446054518833433, 0.0503254495806747, 0.0554351760113504,
+  0.0609911961283753,
+]
+
+function calculateTargets(metrics, remaining = 1, weight = 1) {
   return Object.fromEntries(targets.map(({ key }) => {
     const turnover120 = key === 'turnover120'
     const { plan, fact } = metrics[turnover120 ? 'turnover' : key]
     const value = Number.isFinite(plan) && Number.isFinite(fact)
-      ? (plan * (turnover120 ? 1.2 : 1) - fact) / remaining : null
+      ? (plan * (turnover120 ? 1.2 : 1) - fact) * weight / remaining : null
     return [key, value]
   }))
 }
@@ -221,6 +240,9 @@ export function calculateGoals(report, schedule, date) {
 
   const { elapsed, remaining: remainingDays, length: monthLength } = monthProgress(date)
   const day = elapsed + 1
+  const weights = date.startsWith('2026-12-') ? decemberWeights.slice(elapsed) : null
+  const sumWeights = list => list.reduce((sum, weight) => sum + weight, 0)
+  const firstDayWithoutTargets = day === 1 && !weights
   const scheduleByName = new Map((schedule?.rows ?? []).map(row => [row.key, row.days]))
   const hasSavedSchedule = schedule?.revision > 0
 
@@ -228,6 +250,15 @@ export function calculateGoals(report, schedule, date) {
     return !employee.manager && (!hasSavedSchedule || scheduleByName.has(employee.key))
   }).map(({ key, name, metrics }) => {
     const days = scheduleByName.get(key)
+    if (weights && days) {
+      const works = index => (shiftHours(days[elapsed + index]) ?? 0) > 0
+      const shifts = weights.filter((_, index) => works(index))
+      const shiftToday = works(0)
+      const status = !shifts.length ? 'no-shifts' : shiftToday ? 'ready' : 'off-shift'
+      const share = shiftToday ? weights[0] / sumWeights(shifts) : 0
+      return { name, shiftToday, remaining: shifts.length, status, share,
+        values: shiftToday ? calculateTargets(metrics, 1, share) : null }
+    }
     const shiftToday = days ? isWorkShift(days[day - 1]) : null
     const remaining = days && day > 1
       ? days.slice(day - 1, monthLength).filter(isWorkShift).length
@@ -237,7 +268,7 @@ export function calculateGoals(report, schedule, date) {
   })
 
   const store = report.totals
-    ? { remainingDays, values: calculateTargets(report.totals, remainingDays) }
+    ? { remainingDays, values: calculateTargets(report.totals, weights ? sumWeights(weights) : remainingDays, weights?.[0] ?? 1) }
     : null
 
   const balances = {
@@ -246,5 +277,6 @@ export function calculateGoals(report, schedule, date) {
     })),
     store: report.totals ? calculateTargets(report.totals) : null,
   }
-  return { dayOne: day === 1, employees, store, balances }
+  return { dayOne: firstDayWithoutTargets, employees, store, balances,
+    ...(weights && { dayWeight: weights[0], remainingWeight: sumWeights(weights) }) }
 }
