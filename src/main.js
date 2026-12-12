@@ -1,6 +1,9 @@
 import './styles.css'
 import { renderGoals } from './dashboard.js'
 import './dashboard.css'
+import './analysis.css'
+import { receiptQuality } from './sales-analysis.js'
+import { qualityView } from './analysis-view.js'
 import './growth.css'
 import { renderGrowth } from './growth-view.js'
 import { security, historyPanel } from './tools.js'
@@ -194,7 +197,7 @@ function renderReport(container) {
             const fact = Number.isFinite(values.fact) ? detailCurrency.format(values.fact) : '—'
             return `<td><span class="fact-plan"><span>План ${plan}</span><strong>Факт ${fact}</strong>${track}</span></td>`
           }).join('')}</tr>`).join('')}</tbody>
-          </table></div>${receiptDetails(report.employees, categories)}`
+          </table></div><h3>Качество продаж</h3>${qualityView(receiptQuality(report))}${receiptDetails(report.employees, categories)}`
         if (!report.totals) panelMessage(feedback, 'Добавьте строку «Итого», если нужны цели для всего магазина.')
         valid = true
       } catch (error) {

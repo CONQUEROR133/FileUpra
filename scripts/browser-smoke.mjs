@@ -75,6 +75,15 @@ try {
     return cells.join('\t')
   }
   const names = ['Тестов Алексей', 'Другов Алексей']
+  const detail=reportRow(names[0],'1000').split('\t')
+  Object.assign(detail,{10:'700',22:'200'})
+  const sale=[...detail]
+  Object.assign(sale,{0:'Чек ККМ 1',1:'',2:''})
+  const sum=[...sale]
+  sum[0]='Итого'
+  await page.locator('textarea[name=report]').fill([detail,sale,sum].map(c=>c.join('\t')).join('\n'))
+  await page.locator('.sa-quality .sa-line').first().waitFor()
+  assert.match(await page.locator('.sa-quality').innerText(),/100%/)
   await page.locator('textarea[name=report]').fill([
     reportRow(names[0], '7000000'), reportRow(names[1], '9000000'), reportRow('', '16000000', true),
   ].join('\n'))
@@ -123,6 +132,19 @@ try {
   await page.locator('[data-result] table').waitFor()
   await page.locator('[data-page=goals]').click()
   await page.locator('#goals .sp-shell > summary').waitFor()
+  await page.locator('[data-fold=pace] summary').click()
+  await page.locator('[data-fold=changes] summary').click()
+  assert.match(await page.locator('[data-fold=changes]').innerText(),/Нет сопоставимой/)
+  await checkWidth()
+  await page.locator('[data-open-brief]').click()
+  const briefing=page.locator('[data-briefing]')
+  assert.match(await briefing.locator('textarea').inputValue(),/Цели на/)
+  await checkWidth()
+  await briefing.locator('[data-copy-brief]').click()
+  await briefing.locator('[role=status]').getByText(/скопир/i).waitFor()
+  await page.keyboard.press('Escape')
+  await briefing.waitFor({state:'hidden'})
+  await page.setViewportSize({width:390,height:844})
   await page.locator('.person-link').first().click()
   await page.locator('[data-more] .numbers').waitFor()
   await page.locator('[data-person-dialog] button').click()

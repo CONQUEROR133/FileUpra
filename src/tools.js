@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from './view-utils.js'
+import { changeView, qualityView } from './analysis-view.js'
 import { today } from './model.js'
 
 const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽':'—'
@@ -18,15 +19,18 @@ export function historyPanel(container,api,refresh) {
       const {list:rows}=await api('/history?month='+month.value)
       if(n!==id)return
       if(!rows.length){list.textContent='За этот месяц отчётов нет.';return}
-      const opts=rows.map((r,i)=>`<option value="${i}">${r.date.split('-').reverse().join('.')} · версия ${r.revision}</option>`).join('')
+      const opts=rows.map((r,i)=>`<option value="${i}">${r.date.split('-').reverse().join('.')} · версия ${r.revision}${r.quality?.state==='ready'?' · с чеками':''}</option>`).join('')
       list.innerHTML=`<div class="numbers"><label>Показать<select>${opts}</select></label><label>Сравнить с<select>${opts}</select></label></div><div data-result></div>`
       const [a,b]=list.querySelectorAll('select')
-      b.selectedIndex=rows.length>1?1:0
+      b.selectedIndex=Math.max(0,rows.findIndex((r,i)=>i>0 && r.store===rows[0].store))
       const result=list.querySelector('[data-result]')
       function draw(){
         const r=rows[a.value],old=rows[b.value],current=rows.find(x=>x.date===r.date)
         const records=[{name:'Магазин',metrics:r.totals},...r.people]
         result.innerHTML=`<p>${esc(r.store)} · ${stamp(r.updated_at)} МСК</p>
+        ${a.value!==b.value?changeView(r,old):''}
+        <h3>Качество продаж за ${esc(r.date.split('-').reverse().join('.'))}</h3>
+        ${qualityView(r.quality)}
         <div class="table-wrap"><table class="data-table"><thead><tr><th>Факт</th><th>Оборот</th><th>Аксессуары</th><th>Сервисы</th></tr></thead><tbody>
         ${records.map((p,i)=>{
           const compare=i===0?old.totals:old.people.find(x=>x.name===p.name)?.metrics
@@ -52,6 +56,12 @@ export function historyPanel(container,api,refresh) {
     }catch(e){list.textContent=e.message}
   }
   panel.ontoggle=()=>{if(panel.open)load()}
+  document.querySelector('#goals').addEventListener('click',e=>{
+    if (!e.target.closest('[data-open-history]')) return
+    month.value=today().slice(0,7)
+    if (panel.open) void load()
+    else panel.open=true
+  })
   month.onchange=panel.querySelector('button').onclick=load
   return ()=>{if(panel.open)load()}
 }

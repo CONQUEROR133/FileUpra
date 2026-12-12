@@ -6,6 +6,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
 import { calculatePayroll } from '../src/payroll.js'
+import { receiptQuality } from '../src/sales-analysis.js'
 import { shiftSnapshot } from '../src/pulse.js'
 
 class RequestError extends Error {
@@ -62,6 +63,10 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
   const access = accessManager(db,sessions,RequestError)
 
   const findReport = db.prepare('SELECT * FROM report WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 1')
+  const findPrior = db.prepare(`SELECT * FROM report_versions
+    WHERE date BETWEEN ? AND ? AND (date < ? OR revision < ?)
+    AND updated_at <= ? AND json_extract(payload,'$.store') = ?
+    ORDER BY date DESC,revision DESC LIMIT 1`)
   const findSchedule = db.prepare('SELECT * FROM schedule WHERE month = ?')
   const reportVersion = db.prepare('SELECT revision, updated_at AS updatedAt FROM report WHERE date = ?')
   const insertReport = db.prepare('INSERT INTO report (payload, updated_at, date) VALUES (?, ?, ?) ON CONFLICT(date) DO NOTHING')
@@ -83,6 +88,12 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
 
   function getReport(month, date) {
     return readReport(findReport.get(`${month}-01`, date))
+  }
+
+  function storeReading(r) {
+    if (!r) return null
+    return { date:r.date, updatedAt:r.updatedAt, store:r.store, totals:r.totals,
+      projectedRate:progressSummary(r,r.date)?.projectedRate ?? null }
   }
 
   function goalInputs(report, date) {
@@ -203,9 +214,10 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const month = url.searchParams.get('month')
         if (!validMonth(month)) throw new RequestError(400,'Выберите месяц.')
         const list = db.prepare('SELECT * FROM report_versions WHERE date BETWEEN ? AND ? ORDER BY date DESC,revision DESC').all(month+'-01',month+'-31')
-        return respond(response,{list:list.map(({date,revision,payload,updated_at})=>{
-          const {store,totals,employees}=JSON.parse(payload)
-          return {date,revision,store,updated_at,totals,people:employees.filter(p=>!p.manager).map(p=>({name:p.name,metrics:p.metrics}))}
+        return respond(response,{list:list.map(row=>{
+          const r=readReport(row)
+          return {...storeReading(r),revision:r.revision,updated_at:r.updatedAt,
+            quality:receiptQuality(r),people:r.employees.filter(p=>!p.manager).map(p=>({name:p.name,metrics:p.metrics}))}
         })})
       }
       if (action === 'POST /api/restore') {
@@ -222,12 +234,17 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const month = date.slice(0, 7)
         const report = getReport(month, date)
         const { schedule, goals, daily, pulse } = shiftData(report,date)
+        const prior = report?.store && readReport(findPrior.get(month+'-01',report.date,
+          report.date,report.revision,report.updatedAt,report.store))
         respond(response, {
           date,
           reportDate: report?.date ?? null,
           updatedAt: report?.updatedAt ?? null,
           storeName: report?.store ?? '',
           ...goals, daily, pulse,
+          totals: report?.totals ?? null,
+          previous: storeReading(prior),
+          quality: report ? receiptQuality(report) : null,
           summary: progressSummary(report,date,schedule),
           trend: db.prepare(`SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact
             FROM report WHERE date BETWEEN ? AND ? AND json_extract(payload,'$.store') = ?

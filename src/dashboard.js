@@ -1,6 +1,8 @@
 import { escapeHtml as esc } from './view-utils.js'
 import { message, person } from './insights.js'
 import { money, date, pct, stat, overview } from './overview.js'
+import { setupBriefing } from './briefing.js'
+import { storeAnalysis } from './analysis-view.js'
 import { drawPulse } from './pulse-view.js'
 
 const exact = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'})
@@ -75,11 +77,24 @@ export function renderGoals(root,api,loggedIn) {
           </button>
         </div>
       </div>
+      <div class="sa-actions" hidden>
+      <button type="button" class="button button-quiet" data-open-brief aria-haspopup="dialog">Планёрка</button>
       <button class="button button-primary" data-copy hidden title="Скопировать цели магазина и смены для Telegram">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/></svg>
         <span>Скопировать цели</span>
       </button>
+      </div>
     </header>
+    <dialog class="sheet sa-brief" data-briefing aria-labelledby="brief-title">
+      <div class="row-title"><h2 id="brief-title">Планёрка</h2>
+        <form method="dialog"><button class="button button-quiet">Закрыть</button></form></div>
+      <select aria-label="Текст для команды"><option value="morning">Цели на день</option>
+        <option value="now">Итог смены на момент отчёта</option></select>
+      <p data-wait>Для промежуточного итога нужны утренний и дневной отчёты за сегодня.</p>
+      <textarea readonly aria-label="Сообщение для команды" rows="12"></textarea>
+      <div class="row-title"><button class="button button-primary" data-copy-brief>Скопировать текст</button>
+        <span role="status"></span></div>
+    </dialog>
     <p class="visually-hidden" data-copied role="status"></p>
     <p data-status role="status"></p>
     <div data-pulse></div>
@@ -108,6 +123,7 @@ export function renderGoals(root,api,loggedIn) {
   let data, timer, requestId=0, refreshing=false
   const plan=()=>method.value==='hours' ? data.daily : null
 
+  const updateBriefing=setupBriefing(root,()=>data,plan)
   function drawTeam() {
     const focused = team.contains(document.activeElement) && document.activeElement.dataset.person
     team.innerHTML=teamTable(data,plan(),filter.checked)
@@ -134,15 +150,18 @@ export function renderGoals(root,api,loggedIn) {
     get('[data-store]').textContent=data.storeName||'Магазин'
     get('[data-updated]').textContent=data.updatedAt?'Отчёт обновлён '+new Date(data.updatedAt).toLocaleString('ru-RU',
       {timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' МСК':''
-    copy.hidden=get('[data-day]').hidden=!data.store
+    get('.sa-actions').hidden=copy.hidden=get('[data-day]').hidden=!data.store
     method.hidden=!data.daily
     if (!data.daily) method.value='hours'
     summary.hidden=!data.summary
-    const open=summary.querySelector('details')?.open
-    const focused=summary.contains(document.activeElement)
-    summary.innerHTML=data.summary?overview(data):''
-    if(open && data.summary) summary.querySelector('details').open=true
-    if(focused) summary.querySelector('summary')?.focus({preventScroll:true})
+    const open=new Set([...summary.querySelectorAll('details[open]')].map(d=>d.dataset.fold))
+    const focused=summary.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.fold
+    summary.innerHTML=data.summary?overview(data)+storeAnalysis(data):''
+    for (const fold of summary.querySelectorAll('details')) {
+      fold.open=open.has(fold.dataset.fold)
+      if (focused===fold.dataset.fold) fold.querySelector('summary').focus({preventScroll:true})
+    }
+    updateBriefing()
     get('[data-staff]').hidden=!data.reportDate
     get('[data-balances]').hidden=!data.balances
     get('[data-balance-list]').innerHTML=data.balances?balances(data.balances):''
