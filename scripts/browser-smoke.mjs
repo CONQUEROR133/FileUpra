@@ -70,7 +70,7 @@ try {
   await page.locator('[data-page=report]').click()
   function reportRow(name, fact, total = false) {
     const cells = Array(48).fill('')
-    Object.assign(cells, { 0: total ? 'Итого' : 'Тест', 1: name, 2: total ? '' : 'Продавец',
+    Object.assign(cells, { 0: total ? 'Итого' : 'Тест Архангельск', 1: name, 2: total ? '' : 'Продавец',
       3: '176', 4: '1', 5: '10000000', 6: fact, 13: '200', 14: '100', 17: '220', 18: '200' })
     return cells.join('\t')
   }
@@ -84,15 +84,23 @@ try {
   await page.locator('[data-page=growth]').click()
   await page.locator('.gr-person summary').first().click()
   await page.locator('.gr-person[open] .gr-below').first().waitFor()
+  assert.equal(await page.locator('#growth select').count(),1)
+  assert.equal(await page.locator('#growth input').count(),0)
+  assert.doesNotMatch(await page.locator('#growth').innerText(),/Мурманск|Дата отчёта|Динамика магазина/)
+  const checkWidth=async()=>{
+    for (const width of [320,390,768,1440]) {
+      await page.setViewportSize({width,height:844})
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+    }
+  }
+  await checkWidth()
   await page.locator('[data-kpi]').selectOption('accessories')
   assert.equal(await page.locator('.gr-person').count(), 2)
-  assert.equal(await page.locator('.gr-person .gr-below').count(), 2)
+  assert.equal(await page.locator('.gr-person.gr-below').count(), 2)
+  await checkWidth()
   await page.locator('[data-kpi]').selectOption('insurance')
-  assert.match(await page.locator('.gr-lead').innerText(),/Нет данных для расчёта/)
-  for (const width of [320,390,768,1440]) {
-    await page.setViewportSize({width,height:844})
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
-  }
+  assert.match(await page.locator('.gr-store').innerText(),/Нет данных для расчёта/)
+  await checkWidth()
   await page.setViewportSize({width:390,height:844})
   await page.locator('[data-page=report]').click()
   await page.locator('#report .extra summary').click()
@@ -113,7 +121,8 @@ try {
   await page.locator('#payroll-forecast').waitFor()
   await page.locator('#payroll details summary').click()
   await page.locator('.slide input').first().fill('95')
-  assert.match(await page.locator('[data-sum]').innerText(),/39.000/)
+  // Архангельск, план 10 млн, грейд 51 000 × (10 × 3% + 5 × 7%).
+  assert.match(await page.locator('[data-sum]').innerText(),/33\s150/)
   const summary = await page.locator('[data-salary-summary]').innerText()
   const oldSelect = await employees.elementHandle()
   await page.locator('[data-payroll-refresh]').click()

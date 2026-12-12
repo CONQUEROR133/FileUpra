@@ -1,158 +1,146 @@
-import { currentReports, growthReport, indicators } from './growth.js'
+import { growthReport, indicators } from './growth.js'
 import { escapeHtml as esc } from './view-utils.js'
-import { today } from './model.js'
 
-const dateLabel = d => d.split('-').reverse().join('.')
+const empty = 'Нет данных для расчёта'
 const decimal = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2})
-const percent = (n, digits) => n === null ? '—' : n.toLocaleString('ru-RU',{maximumFractionDigits:digits})+'%'
+const percent = (n, digits) => n.toLocaleString('ru-RU',{maximumFractionDigits:digits})+'%'
 function points(n) {
-  if (n === null) return '—'
   const value = Math.abs(n)
   const amount = value > 0 && value < .005
     ? value.toLocaleString('ru-RU',{maximumSignificantDigits:2}) : decimal.format(value)
   return (n < 0 ? '−' : n > 0 ? '+' : '') + amount + ' п.п.'
 }
-const field = (label,value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`
-const option = (value,label) => `<option value="${esc(value)}">${esc(label)}</option>`
-const empty = 'Нет данных для расчёта'
 
-function metric(m, trend) {
-  const change = trend?.changes[m.key]
+function metric(m, highlight=false) {
   const digits = m.delta && Math.abs(m.delta)<.01 ? 6 : 2
-  const reason = m.delta === null ? empty : m.delta < 0 ? 'Доля ниже плана' : m.delta > 0 ? 'Выше плана' : 'План выполнен'
-  const status = m.delta === null ? 'missing' : m.delta < 0 ? 'below' : 'met'
-  const detail = Number.isFinite(change) && Math.abs(change) >= .005
-    ? ' · '+(change > 0 ? 'недобор сократился на ' : 'недобор вырос на ')+points(Math.abs(change)).replace('+','')
-    : ''
-  const note = status === 'below' && m.delta-change >= 0 ? ' · ранее в норме' : detail
-  return `<li class="gr-line gr-${status}">
-    <div><strong>${m.label}</strong><small>${reason}${note}</small></div>
-    <dl>${field('План',percent(m.plan,digits))}${field('Факт',percent(m.fact,digits))}${field('Отклонение',points(m.delta))}</dl>
+  const gap = m.delta < 0
+  const progress = gap && m.plan > 0 ? Math.max(0,100*m.fact/m.plan) : null
+  return `<li class="gr-line gr-${gap?'below':'met'}${highlight?' gr-focus':''}">
+    ${highlight?'<div class="gr-caption">Самый большой недобор</div>':''}
+    <div class="gr-pair"><strong>${m.label}</strong>
+      <b><span class="visually-hidden">Отклонение </span>${points(m.delta)}</b></div>
+    ${progress===null?'':`<div class="gr-track" aria-hidden="true"><i style="width:${progress}%"></i></div>`}
+    <div class="gr-amounts"><span>Факт <b>${percent(m.fact,digits)}</b></span><span>План <b>${percent(m.plan,digits)}</b></span></div>
   </li>`
 }
 
-function lines(items, trend) {
-  return `<ul class="gr-lines">${items.map(item => metric(item,trend)).join('')}</ul>`
+function breakdown(group, shop=false) {
+  const {below, met, missing} = group
+  const focus = shop && below.length > 1
+  const heading = (label,style)=>`<h3 class="gr-sub ${style}">${label}</h3>`
+  return `${below.length?`${focus?'':heading('Ниже плана','gr-red')}
+    <ul>${below.map((m,i)=>metric(m,focus && !i)).join('')}</ul>`:''}
+    ${met.length?`${heading('План выполнен','gr-green')}
+    <ul>${met.map(m=>metric(m)).join('')}</ul>`:''}
+    ${missing.length?`<div class="gr-unknown">${heading(empty,'')}<p>${missing.map(m=>m.label).join(', ')}</p></div>`:''}`
 }
 
-function compact(title, groups, key) {
-  if (!groups.length) return ''
-  return `<details class="gr-box gr-fold">
-    <summary>${title}</summary>
-    ${groups.map(g=>`<h3>${esc(g.name || 'Магазин')}</h3>${lines(g[key])}`).join('')}
+function person(p) {
+  const primary = p.below[0]
+  const partial = p.missing.length > 0
+  const count = p.below.length
+  const note = primary ? `Ниже плана · ${count} из ${count+p.met.length}`
+    : !p.met.length ? empty : partial ? 'Есть показатели без данных' : 'План выполнен'
+  const style = primary ? 'gr-red' : partial ? '' : 'gr-green'
+  return `<details class="gr-person">
+    <summary><span class="gr-name">${esc(p.name)}</span>
+      <span class="gr-preview ${style}">${note}</span>
+      ${primary?`<span class="gr-priority">Главный недобор · ${primary.label}</span>`:''}
+      ${partial && (primary || p.met.length)?`<span class="gr-priority">Нет данных · ${p.missing.map(m=>m.label).join(', ')}</span>`:''}
+    </summary>
+    <div class="gr-details">${breakdown(p)}</div>
   </details>`
 }
 
-export function growthContent(row, previous, filter) {
-  const {store, people, attention, missing, met, trend, allMet} = growthReport(row,previous,filter)
-  const worst = store.below[0]
-  const valid = store.below.length+store.met.length
-  const checked = people.filter(p => p.below.length || p.met.length).length
-  const heading = allMet ? 'Все показатели в норме'
-    : worst ? 'Главный недобор · '+worst.label
-    : !valid ? empty : attention.length ? 'Проверьте личные показатели' : 'Часть показателей без данных'
-  const trendValue = trend ? `${trend.before} → ${trend.now}` : '—'
-  const trendNote = trend
-    ? `Ниже плана из ${trend.count} сопоставимых · с ${dateLabel(previous.date)}`
-    : 'Нет предыдущего сопоставимого отчёта'
-  return `<section class="gr-box gr-top" aria-label="Сводка">
-    <div class="gr-lead"><h2>${heading}</h2>${worst ? `<strong class="gr-negative"><span class="visually-hidden">Отклонение </span>${points(worst.delta)}</strong>`:''}</div>
-    <dl class="gr-stats">
-      ${field('Ниже плана в магазине',`${valid ? store.below.length+' из '+valid : '—'}<small>Показатели с данными</small>`)}
-      ${field('Требуют внимания',`${checked ? attention.length+' из '+checked : '—'}<small>Сотрудники с данными</small>`)}
-      ${field('Динамика магазина',`${trendValue}<small>${trendNote}</small>`)}
-    </dl>
-    ${missing.length?'<p class="gr-note">Не все доли удалось рассчитать. <a href="#growth" data-jump>Показать пропуски</a></p>':''}
-  </section>
-  <section class="gr-box"><h2>Зоны роста магазина</h2>
-    ${worst ? lines(store.below,trend) : `<p class="gr-note">${valid ? 'Среди рассчитанных долей магазина нет недобора.' : empty}</p>`}
-  </section>
-  <section class="gr-box"><h2>Зоны роста сотрудников</h2>
-    ${attention.map(p=>`<details class="gr-person">
-      <summary><span>${esc(p.name)}</span><small>Ниже плана · ${p.below.length}</small></summary>
-      ${lines(p.below)}
-    </details>`).join('') || `<p class="gr-note">${checked ? 'Среди рассчитанных личных долей нет недобора.' : empty}</p>`}
-  </section>
-  ${compact('В норме',met,'met')}
-  ${compact(empty,missing,'missing')}
-  <details class="gr-box gr-fold"><summary>Как считаются доли</summary>
-    <p>План — доля категории в плановом обороте. Факт — доля в фактическом обороте. Отклонение — факт минус план в процентных пунктах. У каждого сотрудника свой оборот и свой план.</p>
-    <p>Сервисы включают услуги и страховки. Доли не складываются. Динамика показывает число показателей ниже плана на предыдущую и выбранную даты в этом месяце. Используются последние версии отчётов.</p>
-    <p>При отсутствии суммы или положительного оборота долю рассчитать нельзя. Нулевые продажи категории при положительном обороте дают 0%.</p>
-  </details>`
+function singleMetric(p) {
+  const m = p.below[0] ?? p.met[0]
+  if (!m) return `<li class="gr-person gr-line gr-unknown"><strong>${esc(p.name)}</strong><p>${empty}</p></li>`
+  const digits = m.delta && Math.abs(m.delta)<.01 ? 6 : 2
+  return `<li class="gr-person gr-line ${m.delta<0?'gr-below':'gr-met'}">
+    <strong>${esc(p.name)}</strong>
+    <div class="gr-pair"><span>${m.delta<0?'Ниже плана':'План выполнен'}</span>
+      <b><span class="visually-hidden">Отклонение </span>${points(m.delta)}</b></div>
+    <div class="gr-amounts"><span>Факт <b>${percent(m.fact,digits)}</b></span><span>План <b>${percent(m.plan,digits)}</b></span></div>
+  </li>`
 }
 
-export function renderGrowth(container,api) {
-  container.innerHTML=`<header class="overview-head">
-      <h1 class="section-heading" id="growth-title">Зоны роста</h1>
-      <button class="button button-quiet" data-refresh-growth>Обновить</button>
-    </header>
-    <div class="gr-filters">
-      <label>Месяц<input type="month" value="${today().slice(0,7)}"></label>
-      <label>Магазин<select data-shop></select></label>
-      <label>Дата отчёта<select data-asof></select></label>
-      <label>Показатель<select data-kpi>${option('all','Все показатели')}${indicators.map(([key,label])=>option(key,label)).join('')}</select></label>
+export function growthContent(row, filter='all') {
+  const {store, people, attention, checked, allMet} = growthReport(row,filter)
+  const n = store.below.length
+  const valid = n + store.met.length
+  const status = !valid ? empty : n ? `Ниже плана · ${n} из ${valid}`
+    : store.missing.length ? 'Часть показателей без данных' : 'План выполнен'
+  const staff = !checked.length ? empty : attention.length
+    ? `Недобор у ${attention.length} из ${checked.length}`
+    : people.some(p=>p.missing.length) ? 'Часть показателей без данных' : 'План выполнен'
+  return `${allMet?'<p class="gr-banner gr-green">Все показатели в норме</p>':''}
+    <div class="gr-grid">
+      <section class="gr-box gr-store">
+        <div class="gr-lead"><h2>Магазин</h2>${filter==='all' && valid? `<span>${status}</span>`:''}</div>
+        ${breakdown(store,true)}
+        ${filter==='all' && valid?'<p class="gr-foot">В сервисы уже входят услуги и страховки.</p>':''}
+      </section>
+      <section class="gr-box gr-team">
+        <div class="gr-lead"><h2>Сотрудники</h2>${people.length?`<span>${staff}</span>`:''}</div>
+        ${!people.length ? `<p class="gr-foot">${empty}</p>` : filter==='all'
+          ? people.map(person).join('') : `<ul>${people.map(singleMetric).join('')}</ul>`}
+      </section>
     </div>
+    <details class="gr-help"><summary>Как читать показатели</summary>
+      <p>Факт показывает, какую долю оборота дали продажи категории. План показывает целевую долю. У каждого сотрудника свой план и оборот.</p>
+      <p>Вычитаем план из факта. Например, при факте 9% и плане 11% до цели не хватает 2 процентных пунктов (−2 п.п.). Полоска показывает, какая часть цели достигнута.</p>
+      <p>В итогах учитываются только показатели с данными. Если оборот равен нулю или в отчёте нет нужных сумм, рассчитать долю нельзя.</p>
+    </details>`
+}
+
+export function renderGrowth(container,api,signedIn) {
+  container.innerHTML=`<header class="gr-head">
+    <div><h1 class="section-heading" id="growth-title">Зоны роста</h1>
+      <p>Архангельск · Доли в обороте с начала месяца</p></div>
+    <select data-kpi aria-label="Показатель"><option value="all">Все показатели</option>
+      ${indicators.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select>
+    <button class="button button-quiet" data-refresh-growth>Обновить</button>
+    </header>
     <p role="status" class="gr-status"></p><div class="gr-results"></div>`
   const find = s=>container.querySelector(s)
-  const month=find('input'), shop=find('[data-shop]'), asof=find('[data-asof]'), kpi=find('[data-kpi]')
+  const kpi=find('[data-kpi]'), button=find('[data-refresh-growth]')
   const status=find('[role=status]'), results=find('.gr-results')
-  let rows=[], request=0
+  let row, loading=false
   function draw(){
-    const available=rows.filter(r=>r.store===shop.value)
-    const i=available.findIndex(r=>r.date===asof.value)
-    if(i<0) return
-    results.innerHTML=growthContent(available[i],available[i+1],kpi.value)
-    status.textContent='С начала месяца по '+dateLabel(asof.value)+' · доли в обороте'
-    const jump=find('[data-jump]')
-    if(jump) jump.onclick=e=>{
-      e.preventDefault()
-      const box=find('.gr-missing').closest('details')
-      box.open=true
-      box.querySelector('summary').focus()
+    if(!row || row.empty) return
+    const key = d=>d.querySelector('.gr-name')?.textContent ?? 'help'
+    const opened = new Set([...results.querySelectorAll('details[open]')].map(key))
+    const focus = document.activeElement?.closest('#growth details')
+    results.innerHTML=growthContent(row,kpi.value)
+    for (const d of results.querySelectorAll('details')) {
+      d.open=opened.has(key(d))
+      if(focus && key(focus)===key(d))d.querySelector('summary').focus({preventScroll:true})
     }
   }
-  function dates(keep){
-    const old=asof.value
-    const available=rows.filter(r=>r.store===shop.value)
-    asof.innerHTML=available.map(r=>option(r.date,dateLabel(r.date))).join('')
-    if(keep && available.some(r=>r.date===old)) asof.value=old
-    draw()
-  }
-  async function load(keep=false){
-    const id=++request
-    const saved=shop.value
-    const latest=asof.selectedIndex===0
-    shop.disabled=asof.disabled=true
-    results.replaceChildren()
-    rows=[]
-    status.textContent='Загружаем отчёты…'
+  async function load(){
+    if(loading || !signedIn())return
+    loading=true
+    button.setAttribute('aria-busy','true')
+    if(!row)status.textContent='Загружаем показатели…'
     try {
-      if(!/^\d{4}-\d{2}$/.test(month.value)) throw Error('Выберите месяц.')
-      const {list}=await api('/history?month='+month.value,{signal:AbortSignal.timeout(15000)})
-      if(id!==request) return
-      rows=currentReports(list)
-      const shops=[...new Set(rows.map(r=>r.store))]
-      shop.innerHTML=shops.map(s=>option(s,s||'Магазин без названия')).join('')
-      if(!rows.length) {
-        asof.replaceChildren()
-        status.textContent=empty+'. За этот месяц нет отчётов.'
-        results.innerHTML='<a href="#report">Добавить отчёт в «План / факт»</a>'
-        return
-      }
-      if(shops.includes(saved))shop.value=saved
-      shop.disabled=asof.disabled=false
-      dates(keep && !latest)
+      const current=await api('/growth',{signal:AbortSignal.timeout(15000)})
+      status.textContent=''
+      if(JSON.stringify(current)===JSON.stringify(row))return
+      row=current
+      if(row.empty){
+        results.innerHTML=`<div class="gr-box">${empty}. <a href="#report">Добавьте отчёт Архангельска за текущий месяц</a></div>`
+      } else draw()
     } catch(e) {
-      if(id!==request)return
-      shop.replaceChildren()
-      asof.replaceChildren()
-      status.textContent=e.message+' Попробуйте обновить данные.'
+      status.textContent=e.message+(row && !row.empty?' Показаны ранее загруженные данные.':' Попробуйте обновить данные.')
+    } finally {
+      loading=false
+      button.removeAttribute('aria-busy')
     }
   }
-  month.onchange=()=>load()
-  shop.onchange=()=>dates(false)
-  kpi.onchange=asof.onchange=draw
-  find('[data-refresh-growth]').onclick=()=>load(true)
-  return ()=>load(true)
+  button.onclick=load
+  kpi.onchange=draw
+  const refresh=()=>{ if(!container.hidden && !document.hidden)void load() }
+  document.addEventListener('visibilitychange',refresh)
+  setInterval(refresh,60000)
+  return load
 }

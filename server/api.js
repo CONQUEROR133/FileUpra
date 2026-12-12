@@ -174,6 +174,19 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         sessions.delete(token)
         return respond(response, { signedOut: true })
       }
+      if (action === 'GET /api/growth') {
+        const date = today()
+        // Only current revisions. A newer report for another shop must not replace this one.
+        const reports = db.prepare(`SELECT json_extract(payload,'$.store') AS store, payload
+          FROM report WHERE date BETWEEN ? AND ? ORDER BY date DESC`)
+        for (const row of reports.iterate(date.slice(0,8)+'01',date)) {
+          if (!/(?:^|[^\p{L}])архангельск(?!\p{L})/iu.test(row.store)) continue
+          const { totals, employees } = JSON.parse(row.payload)
+          const people = employees.filter(p=>!p.manager).map(({name,metrics})=>({name,metrics}))
+          return respond(response,{ totals, people })
+        }
+        return respond(response,{ empty:true })
+      }
       if (action === 'GET /api/history') {
         const month = url.searchParams.get('month')
         if (!validMonth(month)) throw new RequestError(400,'Выберите месяц.')

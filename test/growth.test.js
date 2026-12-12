@@ -1,6 +1,6 @@
 import {test} from 'vitest'
 import assert from 'node:assert/strict'
-import { currentReports, evaluateShares, growthReport } from '../src/growth.js'
+import { evaluateShares, growthReport } from '../src/growth.js'
 import { growthContent } from '../src/growth-view.js'
 
 function values(accessories,services) {
@@ -12,8 +12,8 @@ test('личные знаменатели и отклонения в п.п., а 
   assert.deepEqual(g.store.below.map(k=>[k.plan,k.fact,k.delta]),[[11,9,-2]])
   assert.deepEqual(g.attention[0].below.map(k=>[k.label,k.delta]),[['Аксессуары',-3],['Сервисы',-2]])
   assert.equal(g.store.met[0].delta,0)
-  assert.equal(growthReport(store,null,'services').store.below.length,0)
-  assert.equal(growthReport(store,null,'services').attention.length,1)
+  assert.equal(growthReport(store,'services').store.below.length,0)
+  assert.equal(growthReport(store,'services').attention.length,1)
   const other=growthReport({...store,totals:values(500,500)})
   assert.deepEqual(g.attention,other.attention)
 })
@@ -32,20 +32,19 @@ test('ноль сохраняется, пустые поля и нулевой �
   }
   assert.equal(evaluateShares(values(109.99,90)).below.length,1)
 })
-test('динамика сравнивает только доступные показатели магазина из последней версии каждого дня',()=>{
-  const prev={...store,date:'2026-12-10',totals:values(120,null)}
-  const list=currentReports([{...prev,revision:2},{...store,revision:1},{...prev,revision:1,totals:values(1,1)}])
-  assert.equal(list.length,2)
-  const {trend}=growthReport(...list)
-  assert.deepEqual([trend.count,trend.before,trend.now],[1,0,1])
-  assert.equal(growthReport(store,{...prev,store:'Другой'}).trend,null)
-  assert.equal(growthReport(store,{...prev,date:'2026-11-30'}).trend,null)
-})
 test('отличает отсутствие проблем от неполных данных, безопасно выводит имена',()=>{
   const good={...store,totals:values(110,55),people:[{name:'<test>',metrics:values(115,60)}]}
-  assert.match(growthContent(good,null,'accessories'),/Все показатели в норме/)
-  assert.doesNotMatch(growthContent(good,null,'all'),/Все показатели в норме|<test>/)
-  assert.match(growthContent(good,null,'all'),/Нет данных для расчёта/)
-  assert.match(growthContent(good,null,'all'),/&lt;test&gt;/)
-  assert.doesNotMatch(growthContent(store,null,'services'),/Все показатели в норме/)
+  assert.match(growthContent(good,'accessories'),/Все показатели в норме/)
+  assert.doesNotMatch(growthContent(good,'all'),/Все показатели в норме|<test>/)
+  assert.match(growthContent(good,'all'),/Нет данных для расчёта/)
+  assert.match(growthContent(good,'all'),/&lt;test&gt;/)
+  assert.doesNotMatch(growthContent(store,'services'),/Все показатели в норме/)
+})
+test('Одна карточка на сотрудника, внутри раздельно недобор, выполнение и пропуски',()=>{
+  const mixed={...store,people:[{name:'Продавец А',metrics:values(100,50)}]}
+  const html=growthContent(mixed)
+  assert.equal(html.split('Продавец А').length,2)
+  assert.match(html,/Продавец А[\s\S]*Ниже плана[\s\S]*Аксессуары[\s\S]*План выполнен[\s\S]*Сервисы[\s\S]*Нет данных для расчёта/)
+  assert.doesNotMatch(html,/12\.12\.2026|2026-12-12|Динамика|<summary>В норме/)
+  assert.match(growthContent(mixed,'accessories'),/Продавец А[\s\S]*−1 п.п./)
 })

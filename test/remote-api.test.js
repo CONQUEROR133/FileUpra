@@ -128,9 +128,28 @@ async function verifyAccess(t, publicDemo, shared = false) {
     assert.equal((await result.json()).reportDate, date, path)
   }
 
+  if (shared) {
+    const growth=async()=> (await fetch(base+'/api/growth',{headers})).json()
+    assert.deepEqual(await growth(),{empty:true})
+    const upload=async(day,revision,shop,sales)=>{
+      const input=text.replace('Магазин',shop).replaceAll('\t70\t','\t'+sales+'\t')
+      const saved=await fetch(base+'/api/report',{method:'PUT',headers:contentHeaders,
+        body:JSON.stringify({date:day,revision,text:input})})
+      assert.equal(saved.status,200)
+    }
+    const first=month+'-01'
+    await upload(first,first===date?3:0,'Тест Архангельск',55)
+    await upload(first,first===date?4:1,'Тест АРХАНГЕЛЬСК',61)
+    if(first!==date) await upload(date,3,'Тест Мурманск',92)
+    const current=await growth()
+    assert.deepEqual(Object.keys(current).sort(),['people','totals'])
+    assert.equal(current.totals.turnover.fact,61)
+    assert.equal(current.people[0].metrics.turnover.fact,61)
+  }
   const otherSession = (await (await signin(password)).json()).token
   assert.equal((await fetch(`${base}/api/logout`, { method: 'POST', headers })).status, 200)
   assert.equal((await fetch(`${base}/api/payroll`, { headers })).status, 401)
+  assert.equal((await fetch(`${base}/api/growth`, { headers })).status, 401)
   assert.equal((await fetch(`${base}/api/payroll`, {
     headers: { ...headers, Authorization: `Bearer ${otherSession}` },
   })).status, 200)

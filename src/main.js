@@ -275,7 +275,7 @@ function selectSection() {
 
 
 const refreshGoals = renderGoals(document.querySelector('#goals'), api, () => Boolean(token))
-const refreshGrowth = renderGrowth(document.querySelector('#growth'), api)
+const refreshGrowth = renderGrowth(document.querySelector('#growth'), api, () => Boolean(token))
 const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
 const refreshRoster = renderSchedule(document.querySelector('#schedule'), { api })
 const openReport = renderReport(document.querySelector('#report'))
