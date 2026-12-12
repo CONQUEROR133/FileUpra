@@ -12,3 +12,4 @@ dist/
 *.pptx
 *.pdf
 browser-access.json
+dist-server/

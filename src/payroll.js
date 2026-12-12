@@ -1,4 +1,4 @@
-import { isWorkShift, monthProgress } from './model.js'
+import { shiftHours, isWorkShift, monthProgress } from './model.js'
 
 const metrics = ['turnover', 'accessories', 'services']
 const asFraction = value => Number.isFinite(value) ? value / 100 : null
@@ -8,7 +8,7 @@ function lookupGrade(value, grades) {
   return grades.findLast(row => value >= row.minimum)?.amount ?? null
 }
 
-function multiplier(turnover, bands) {
+export function multiplier(turnover, bands) {
   const percent = Math.floor(Number((turnover * 100).toPrecision(15)))
   return bands.reduce((sum, band, index) => {
     const end = Math.min(percent, bands[index + 1]?.start ?? percent)
@@ -28,6 +28,10 @@ function results(rates, grade, bands) {
     bonus = multiplier(turnover, bands) * grade * Math.min(1, accessories) * Math.min(1, services)
   }
   return { ...rates, bonus }
+}
+
+function sources(data) {
+  return [data?.bonus, data?.forecastBonus, data?.total].map(n => Number.isFinite(n) ? '1С' : 'Расчёт')
 }
 
 function payment(hours, actual, forecast) {
@@ -80,7 +84,7 @@ export function calculatePayroll(report, schedule, date, settings) {
     let waitingForShifts = false
     if (key === settings.shiftForecastKey || metrics.every(metric => forecastRates[metric] === null)) {
       const shifts = shiftsByName.get(key) ?? []
-      const completed = shifts.slice(0, elapsed).filter(isWorkShift).length
+      const completed = shifts.slice(0, elapsed + (settings.manager.useStoreTotals && report.date ? 1 : 0)).filter(isWorkShift).length
       waitingForShifts = completed === 0
       needsSchedule ||= waitingForShifts
       forecastRates = projectedRates(personalMetrics, completed, shifts.filter(isWorkShift).length)
@@ -90,7 +94,11 @@ export function calculatePayroll(report, schedule, date, settings) {
     const pay = payment(payroll?.hours, actual.bonus, forecast.bonus)
     if (Number.isFinite(payroll?.total)) pay.actual = payroll.total
     needsReport ||= pay.actual === null || (!waitingForShifts && pay.forecast === null)
-    return { key: `seller:${key}`, name, metrics: personalMetrics, actual, forecast, payment: pay }
+    const planned = shiftsByName.get(key)
+    const future = planned?.slice(elapsed + 1).filter(isWorkShift).reduce((sum,s) => sum + shiftHours(s),0)
+    const monthPay = Number.isFinite(pay.forecast) && Number.isFinite(future) && payroll?.hourly > 0
+      ? pay.forecast + future * payroll.hourly : null
+    return { monthPay, future, sources: sources(payroll), key: `seller:${key}`, name, metrics: personalMetrics, actual, forecast, payment: pay }
   })
 
   const storeMetrics = Object.fromEntries(metrics.map(key => [key, {
@@ -102,8 +110,9 @@ export function calculatePayroll(report, schedule, date, settings) {
       : report.totals?.[key].fact,
   }]))
   const manager = report.employees.find(employee => employee.manager)?.payroll
-  const storeForecast = projectedRates(storeMetrics, elapsed, length)
-  if (settings.manager.useStoreTotals && elapsed > 0) {
+  const inclusive = settings.manager.useStoreTotals && !!report.date
+  const storeForecast = projectedRates(storeMetrics, inclusive ? elapsed + 1 : elapsed, length)
+  if (settings.manager.useStoreTotals && (inclusive || elapsed > 0)) {
     const imported = rateFractions(report.storeForecast)
     for (const key of metrics) storeForecast[key] = imported[key] ?? storeForecast[key]
   }
@@ -114,9 +123,9 @@ export function calculatePayroll(report, schedule, date, settings) {
   if (Number.isFinite(manager?.forecastBonus)) forecast.bonus = manager.forecastBonus
   const managerPayment = payment(manager?.hours, actual.bonus, forecast.bonus)
   if (Number.isFinite(manager?.total)) managerPayment.actual = manager.total
-  rows.push({ key: 'manager', name: 'УПР', grade: managerGrade, metrics: report.totals, actual, forecast, payment: managerPayment })
+  rows.push({ key: 'manager', name: 'УПР', sources: sources(manager), kpiSources: metrics.map(k => Number.isFinite(report.storeForecast?.[k]) && settings.manager.useStoreTotals ? '1С' : 'по дням'), grade: managerGrade, metrics: report.totals, actual, forecast, payment: managerPayment })
 
   const managerPay = rows.at(-1).payment
   needsReport ||= managerPay.actual === null || (elapsed > 0 && managerPay.forecast === null)
-  return { rows, needsReport, dayOne: elapsed === 0, needsSchedule }
+  return { rows, needsReport, dayOne: !inclusive && elapsed === 0, needsSchedule }
 }

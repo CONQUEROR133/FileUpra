@@ -59,7 +59,8 @@ test('Архангельск — прогноз от итоговой строк
   report.storeRates = { turnover: 7, accessories: 4, services: 6 }
   const manager = () => compute(report, null, '2026-12-12', north).rows.at(-1)
   assert.equal(manager().actual.bonus, 0)
-  assert.equal(manager().forecast.bonus.toFixed(2), '52931.88')
+  assert.ok(Math.abs(manager().forecast.services - 60000 * 31 / 3 / 1000000) < 1e-10)
+  assert.equal(manager().forecast.bonus.toFixed(2), '0.00')
   for (const [turnover, expected] of [[80.99, 0], [90, 20655], [95.99, 44752.5], [110, 75735]]) {
     report.storeRates = { turnover, accessories: 90, services: 90 }
     assert.ok(Math.abs(manager().actual.bonus - expected) < 1e-8)

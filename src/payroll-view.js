@@ -1,3 +1,4 @@
+import { calculator } from './insights.js'
 import { escapeHtml } from './view-utils.js'
 
 const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
@@ -66,11 +67,15 @@ function employeeSummary(row) {
     ...(Number.isFinite(row.grade) ? [['Целевая премия', row.grade]] : []),
     ['Оплата за часы', row.payment.total],
     ['Премия по факту', row.actual.bonus],
-    ['С премией по прогнозу', row.payment.forecast],
+    ['Начислено за часы + прогноз премии', row.payment.forecast],
+    ...(Number.isFinite(row.monthPay) ? [['Оценка за месяц с учётом ещё '+row.future+' ч',row.monthPay]] : []),
   ]
   return `<strong class="salary-amount">${format(row.payment.actual, currency)}</strong>
     <dl class="salary-details">${measures.map(([label, value]) =>
       `<div><dt>${label}</dt><dd>${format(value, currency)}</dd></div>`).join('')}</dl>
+    <p class="table-note">Факт премии · ${row.sources?.[0]??'—'} / прогноз · ${row.sources?.[1]??'—'} / итог · ${row.sources?.[2]??'—'}</p>
+    ${row.kpiSources ? '<p class="table-note">Прогноз оборота, аксессуаров и сервисов · '+row.kpiSources.join(' / ')+'</p>' : ''}
+    ${Number.isFinite(row.monthPay)?'<p class="table-note">Будущие часы по графику умножены на тариф 1С без будущих доплат.</p>':''}
     <div class="salary-plans">${rateKeys.map((key, index) => {
       const actual = row.actual[key]
       return `<article class="salary-plan"><header><h4>${rateHeaders[index]}</h4>
@@ -95,6 +100,7 @@ export function renderPayroll(container, { api, dateLabel }) {
   const status = container.querySelector('[data-payroll-status]')
   const output = container.querySelector('[data-payroll-results]')
   let requestId = 0
+  let phase='actual'
   let selectedEmployeeKey = null
 
   async function refresh() {
@@ -131,12 +137,25 @@ export function renderPayroll(container, { api, dateLabel }) {
               `<option value="${index}" ${index === selectedIndex ? 'selected' : ''}>${escapeHtml(row.name)}</option>`).join('')}</select></label>
           </header><div data-salary-summary>${employeeSummary(rows[selectedIndex])}</div>
         </section>
+        <div class="phase-switch"><button data-phase="actual">Факт</button><button data-phase="forecast">Прогноз</button><button data-phase="hours">Зарплата</button></div>
         <div class="payroll-performance">
           ${performanceTable('actual', 'Факт', rows)}
           ${performanceTable('forecast', 'Прогноз', rows)}
         </div>
         ${table('payroll-hours', 'Часы', payColumns.map(([, label]) => label), rows, row =>
           payColumns.map(([key, label]) => `<td class="pay-${key}" data-label="${label}">${format(row.payment[key], currency)}</td>`).join(''))}`
+      calculator(output,result)
+      function changePhase(key){
+        phase=key
+        output.querySelector('.payroll-performance').hidden=key==='hours'
+        for(const button of output.querySelectorAll('[data-phase]')){
+          const active=key===button.dataset.phase
+          button.setAttribute('aria-pressed',String(active))
+          output.querySelector('#payroll-'+button.dataset.phase).closest('section').hidden=!active
+          button.onclick=()=>changePhase(button.dataset.phase)
+        }
+      }
+      changePhase(phase)
       output.querySelector('[data-payroll-person]').addEventListener('change', event => {
         const row = rows[Number(event.currentTarget.value)]
         selectedEmployeeKey = row.key ?? null

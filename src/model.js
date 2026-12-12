@@ -178,7 +178,7 @@ export function parseReport(text) {
         ...(columns !== legacyColumns && {
           total: reportNumber(cells[payoutColumn]), bonus: reportNumber(cells[payoutColumn + 1]),
         }),
-        ...(extended && { forecastBonus: reportNumber(cells[34]), grade: reportNumber(cells[35]) }),
+        ...(extended && { hourly: reportNumber(cells[39]), worked: reportNumber(cells[40]), forecastBonus: reportNumber(cells[34]), grade: reportNumber(cells[35]) }),
         hours: extended ? [reportNumber(cells[36]), ...[37, 38].map(i => cells[i] ? reportNumber(cells[i]) : 0)]
           : columns === legacyColumns ? [28, 29, 30].map(column => reportNumber(cells[column])) : [],
       },
@@ -207,7 +207,7 @@ export function shiftHours(value) {
 }
 
 export function isWorkShift(value) {
-  return shiftHours(value) !== null
+  return shiftHours(value) > 0
 }
 
 // «Веса декабрь 2026.xlsx», Лист1!B1:B31. Индекс 0 соответствует 1 декабря.
@@ -279,4 +279,23 @@ export function calculateGoals(report, schedule, date) {
   }
   return { dayOne: firstDayWithoutTargets, employees, store, balances,
     ...(weights && { dayWeight: weights[0], remainingWeight: sumWeights(weights) }) }
+}
+
+export function progressSummary(report, date, schedule) {
+  if (!report?.totals) return null
+  const { elapsed, length } = monthProgress(report.date)
+  const weights = report.date.startsWith('2026-12-') ? decemberWeights : null
+  const share = weights?.slice(0, elapsed + 1).reduce((a,b) => a+b, 0)
+  const { plan, fact } = report.totals.turnover
+  const scheduleMap = new Map((schedule?.rows ?? []).map(row => [row.key,row.days]))
+  const people = report.employees.filter(e => !e.manager).map(e => {
+    const days = scheduleMap.get(e.key)
+    const shifts = days?.slice(0, elapsed+1).filter(isWorkShift)
+    const hours = e.payroll?.worked ?? shifts?.reduce((sum,d) => sum + shiftHours(d),0)
+    return { name:e.name, metrics:e.metrics, hours, shifts:shifts?.length, plannedHours:!Number.isFinite(e.payroll?.worked) }
+  })
+  return { plan, fact, people, share, length, weights,
+    forecast: report.storeForecast?.turnover,
+    weighted: share && plan > 0 && Number.isFinite(fact) ? fact / share / plan * 100 : null,
+    stale: Date.parse(date) - Date.parse(report.date) > 86400000 }
 }

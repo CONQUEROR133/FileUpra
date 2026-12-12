@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: './',
     define: { __FILEUPRA_CLIENT_RELEASE__: JSON.stringify(releaseLabel(release)) },
-    server: { watch: { ignored: ['**/.data/**'] } },
+    server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/browser-access.json', '**/*.sqlite*'] }, watch: { ignored: ['**/.data/**'] } },
     plugins: [{
       name: 'fileupra-release',
       generateBundle() {
@@ -33,7 +33,7 @@ export default defineConfig(({ mode }) => {
         icons: [192, 512].map(size => ({ src: `icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })),
       },
       workbox: {
-        clientsClaim: true,
+        skipWaiting: true, clientsClaim: true,
         globPatterns: ['**/*.{html,js,css,png,webmanifest}'],
         globIgnores: ['ocr/**'],
         runtimeCaching: [{

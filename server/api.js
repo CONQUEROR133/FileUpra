@@ -1,3 +1,5 @@
+import { accessManager } from './access.js'
+import { progressSummary } from '../src/model.js'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
@@ -52,6 +54,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
   const { db, close } = openDatabase(env, { ephemeral: publicDemo })
   const failedLogins = new Map()
   const sessions = new Map()
+  const access = accessManager(db,sessions,RequestError)
 
   const findReport = db.prepare('SELECT * FROM report WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 1')
   const findSchedule = db.prepare('SELECT * FROM schedule WHERE month = ?')
@@ -125,23 +128,43 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
             !timingSafeEqual(scryptSync(body.password, salt, 32), hash)) {
           attempt.count++
           failedLogins.set(client, attempt)
+          access.audit(request,'Неверный пароль')
           throw new RequestError(401, 'Неверный пароль.')
         }
         failedLogins.delete(client)
-        for (const [token, expiry] of sessions) if (expiry <= now) sessions.delete(token)
-        const token = randomBytes(32).toString('base64url')
-        sessions.set(token, now + 30 * 86_400_000)
-        return respond(response, { token })
+        return respond(response, access.issue(request,'Вход по паролю'))
       }
       const token = /^Bearer ([\w-]+)$/.exec(request.headers.authorization ?? '')?.[1]
+      if (url.pathname.startsWith('/api/access')) {
+        const data = request.method==='POST' ? await readBody(request) : {}
+        return respond(response, await access.handle(action,request,data ?? {},token,remoteAccess))
+      }
       if (!(sessions.get(token) > Date.now())) throw new RequestError(401, 'Введите пароль для входа.')
       if (release) {
         response.setHeader('X-FileUpra-Release', release)
         response.setHeader('Access-Control-Expose-Headers', 'X-FileUpra-Release')
       }
       if (action === 'POST /api/logout') {
+        access.audit(request,'Выход')
         sessions.delete(token)
         return respond(response, { signedOut: true })
+      }
+      if (action === 'GET /api/history') {
+        const month = url.searchParams.get('month')
+        if (!validMonth(month)) throw new RequestError(400,'Выберите месяц.')
+        const list = db.prepare('SELECT * FROM report_versions WHERE date BETWEEN ? AND ? ORDER BY date DESC,revision DESC').all(month+'-01',month+'-31')
+        return respond(response,{list:list.map(({date,revision,payload,updated_at})=>{
+          const {store,totals,employees}=JSON.parse(payload)
+          return {date,revision,store,updated_at,totals,people:employees.filter(p=>!p.manager).map(p=>({name:p.name,metrics:p.metrics}))}
+        })})
+      }
+      if (action === 'POST /api/restore') {
+        const body = await readBody(request)
+        if (!validDate(body?.date) || !Number.isSafeInteger(body.from) || !Number.isSafeInteger(body.revision)) throw new RequestError(400,'Проверьте версию.')
+        const source = db.prepare('SELECT payload FROM report_history WHERE date=? AND revision=?').get(body.date,body.from)
+        if (!source || !updateReport.run(source.payload,new Date().toISOString(),body.date,body.revision).changes) throw new RequestError(409,'Версия изменилась. Обновите историю.')
+        access.audit(request,'Восстановлен отчёт '+body.date+' из версии '+body.from)
+        return respond(response,{ok:true})
       }
       if (action === 'GET /api/goals') {
         const date = url.searchParams.get('date') || today()
@@ -155,6 +178,8 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
           updatedAt: report?.updatedAt ?? null,
           storeName: report?.store ?? '',
           ...calculateGoals(report, schedule, date),
+          summary: progressSummary(report,date,schedule),
+          trend: db.prepare("SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact FROM report WHERE date BETWEEN ? AND ? ORDER BY date").all(month+'-01',date),
         })
       } else if (action === 'GET /api/payroll') {
         const date = today()
@@ -163,7 +188,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const settings = readPayrollSettings(db, report?.store)
         respond(response, {
           reportDate: report?.date ?? null,
-          settings: { region: settings.region, staffCount: settings.staffCount },
+          settings: { bands: settings.manager.bands, region: settings.region, staffCount: settings.staffCount },
           ...calculatePayroll(report, getSchedule(month), date, settings),
         })
       } else if (action === 'GET /api/manage') {
@@ -190,6 +215,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const args = [JSON.stringify(report), new Date().toISOString(), body.date]
         const saved = body.revision === 0 ? insertReport.run(...args) : updateReport.run(...args, body.revision)
         if (!saved.changes) throw new RequestError(409, 'Отчёт за эту дату уже изменился. Сверьте исходные данные и загрузите текущую версию.')
+        access.audit(request,'Отчёт '+body.date+' · версия '+(body.revision+1))
         respond(response, { date: body.date, revision: body.revision + 1, employeeCount: report.employees.filter(employee => !employee.manager).length })
       } else if (action === 'PUT /api/schedule') {
         const body = await readBody(request)
@@ -202,6 +228,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         if (existing.revision !== body.revision || !writeSchedule.run(body.month, JSON.stringify(rows), body.revision).changes) {
           throw new RequestError(409, 'График уже обновлён в другом окне. Откройте месяц заново перед сохранением.')
         }
+        access.audit(request,'График '+body.month)
         respond(response, { revision: body.revision + 1, rows })
       } else {
         throw new RequestError(404, 'Такой раздел сервера не найден.')

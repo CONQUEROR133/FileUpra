@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { calculateGoals, daysInMonth, employeeKey, parseReport, parseShift, validDate } from '../src/model.js'
+import { progressSummary, calculateGoals, daysInMonth, employeeKey, parseReport, parseShift, validDate } from '../src/model.js'
 
 function clipboardRow(store, name, role, amounts) {
   const columns = Array(48).fill('')
@@ -138,7 +138,7 @@ test('останавливает сохранение обрезанной, ду
   ])), /Строка 1, столбец 6/)
 })
 
-test('цели сотрудника учитывают сегодняшнюю смену и числовой ноль без округления', () => {
+test('цели сотрудника не включают нулевые часы и учитывают дробную смену', () => {
   const report = parseReport(`${supervisor}\n${seller}`)
   const schedule = scheduleFor('2026-11', [[2, 8], [28, 10], [29, '0,0'], [30, '8,5']])
   const result = calculateGoals(report, schedule, '2026-11-29')
@@ -146,12 +146,12 @@ test('цели сотрудника учитывают сегодняшнюю с
   assert.equal(result.employees.length, 1)
   const goal = result.employees[0]
   assert.equal(goal.status, 'ready')
-  assert.equal(goal.shiftToday, true)
-  assert.equal(goal.remaining, 2)
-  assert.equal(goal.values.turnover, -80)
-  assert.equal(goal.values.turnover120, 40)
-  assert.ok(Math.abs(goal.values.accessories - 30.445) < 1e-10)
-  assert.equal(goal.values.services, 0.5)
+  assert.equal(goal.shiftToday, false)
+  assert.equal(goal.remaining, 1)
+  assert.equal(goal.values.turnover, -160)
+  assert.equal(goal.values.turnover120, 80)
+  assert.ok(Math.abs(goal.values.accessories - 60.89) < 1e-10)
+  assert.equal(goal.values.services, 1)
   assert.equal(result.store, null)
 })
 
@@ -268,4 +268,14 @@ test('декабрь — только свои смены, включая 10М, 
   }
   assert.ok(Math.abs(sum-1)<1e-12)
   assert.ok(Math.abs(report.totals.turnover.fact-2000)<1e-9)
+})
+
+test('прогноз по весам использует дату отчёта, а не день просмотра', () => {
+  const report = {...parseReport([seller,totals].join('\n')),date:'2026-12-11'}
+  const summary = progressSummary(report,'2026-12-12')
+  assert.ok(Math.abs(summary.share-0.2119685139106823)<1e-12)
+  assert.ok(Math.abs(summary.weighted-75/summary.share)<1e-9)
+  assert.equal(summary.stale,false)
+  assert.equal(progressSummary(report,'2026-12-13').stale,true)
+  assert.equal(progressSummary({...report,date:'2027-01-11'},'2027-01-12').weighted,null)
 })

@@ -25,7 +25,7 @@ function shiftTotals(days) {
   for (const day of days) {
     try {
       const value = shiftHours(parseShift(day))
-      if (value !== null) {
+      if (value > 0) {
         shifts += 1
         hours += value
       }
@@ -45,7 +45,7 @@ function renderTable(rows, month) {
           <tr>
             <th scope="col" class="schedule-person">Сотрудник</th>
             ${columns.map(({ day, weekday, weekend }) => `
-              <th scope="col" class="schedule-day${weekend ? ' is-weekend' : ''}"><span>${day}</span><small>${weekday}</small></th>
+              <th scope="col" class="schedule-day${month === today().slice(0,7) && day === Number(today().slice(-2)) ? ' current-day' : ''}${weekend ? ' is-weekend' : ''}"><span>${day}</span><small>${weekday}</small></th>
             `).join('')}
             <th scope="col" class="schedule-total">Смен</th>
             <th scope="col" class="schedule-total">Часов</th>
@@ -63,7 +63,7 @@ function renderTable(rows, month) {
                   </div>
                 </th>
                 ${columns.map(({ day, weekend }) => `
-                  <td class="schedule-day${weekend ? ' is-weekend' : ''}">
+                  <td class="schedule-day${month === today().slice(0,7) && day === Number(today().slice(-2)) ? ' current-day' : ''}${weekend ? ' is-weekend' : ''}">
                     <input class="shift-input" data-row="${index}" data-day="${day - 1}" type="text" autocomplete="off"
                       spellcheck="false" enterkeyhint="next" aria-label="${escapeHtml(row.name)}, ${day} число"
                       value="${escapeHtml(String(row.days[day - 1] ?? '').replace('.', ','))}">

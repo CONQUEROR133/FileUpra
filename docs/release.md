@@ -2,7 +2,7 @@
 
 ## Запуск на SM-T870
 
-Для разработки нужны Node.js 24 LTS и pnpm из поля `packageManager`. SQLite входит в Node.js как `node:sqlite`. Выполните `pnpm install --frozen-lockfile`, `pnpm test` и `pnpm build`. На планшет достаточно перенести `dist`, `server`, `src`, `scripts`, `package.json` и `ecosystem.config.cjs`. Сохраните действующий файл `.env`.
+Для разработки нужны Node.js 24 LTS и pnpm из поля `packageManager`. SQLite входит в Node.js как `node:sqlite`. Выполните `pnpm install --frozen-lockfile`, `pnpm test` и `pnpm build`. На планшет достаточно перенести `dist`, `server`, `src`, `scripts`, `package.json` и `ecosystem.config.cjs`. Для установки без node_modules замените в копии для планшета `server/webauthn.mjs` на `dist-server/webauthn.mjs` из этой же сборки. Сохраните действующий файл `.env`.
 
 В Termux установите PM2 командой `npm install -g pm2`, затем выполните `sh scripts/start-termux.sh` из каталога проекта. Скрипт запрашивает WakeLock и запускает сервер под PM2. Для проверки используйте `pm2 status fileupra` и `pm2 logs fileupra --lines 20`. Если работает прежний сервер, перед переключением остановите именно его после создания резервной копии.
 

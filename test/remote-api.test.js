@@ -106,6 +106,15 @@ async function verifyAccess(t, publicDemo, shared = false) {
   assert.equal((await save(undefined)).status, 400)
   assert.equal((await fetch(`${base}/api/report`, { method: 'PUT', headers: { Origin: access.origin, ...login } })).status, 401)
 
+  const history = async()=> (await (await fetch(base+'/api/history?month='+month,{headers})).json()).list
+  assert.deepEqual((await history()).map(r=>r.revision),[2,1])
+  const restore=()=>fetch(base+'/api/restore',{method:'POST',headers:contentHeaders,body:JSON.stringify({date,from:1,revision:2})})
+  assert.equal((await restore()).status,200)
+  assert.equal((await restore()).status,409)
+  assert.deepEqual((await history()).map(r=>r.revision),[3,2,1])
+  const sessions=await (await fetch(base+'/api/access',{headers})).json()
+  assert.equal(sessions.devices.filter(d=>d.current).length,1)
+  assert.ok(sessions.events.some(e=>e.action.includes('Восстановлен')))
   const rows = [{ name: row[1], days: Array(daysInMonth(month)).fill('') }]
   const schedule = await fetch(`${base}/api/schedule`, {
     method: 'PUT', headers: contentHeaders, body: JSON.stringify({ month, revision: 0, rows }),

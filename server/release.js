@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 // Only the package version and revision are exposed. The fingerprint verifies
 // that a copied dist belongs to the API code running on the tablet.
-const apiFiles = ['package.json', 'server/api.js', 'server/database.js', 'server/index.js',
+const apiFiles = ['package.json', 'server/api.js', 'server/access.js', 'server/database.js', 'server/index.js',
   'server/payroll-schema.sql', 'server/release.js', 'src/model.js', 'src/payroll.js']
 
 function serverFingerprint(root) {

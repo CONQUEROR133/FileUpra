@@ -1,3 +1,5 @@
+import { insights, message, person } from './insights.js'
+import { security, historyPanel } from './tools.js'
 import './styles.css'
 import { parseReport, targets, today } from './model.js'
 import { renderPayroll } from './payroll-view.js'
@@ -114,7 +116,7 @@ function teamRows(people) {
     const { name, remaining, status, values } = employee
     const note = status === 'no-shifts' ? 'Нет смен' : remaining ?? '—'
     return `<tr>
-      <th scope="row"><span class="person-name">${escapeHtml(name)}</span>${employee.share != null
+      <th scope="row"><button class="person-link" data-person="${escapeHtml(name)}">${escapeHtml(name)}</button>${employee.share != null
         ? `<span class="person-meta">${employee.shiftToday ? goalPercent.format(employee.share) + ' остатка' : 'Сегодня выходной'}</span>` : ''}</th>
       <td data-label="Осталось смен"><span class="shift-count">${note}</span></td>
       ${employeeTargets.map(({ key, label, level }) => `<td data-label="${label} ${level}">${targetAmount(values?.[key])}</td>`).join('')}
@@ -161,11 +163,14 @@ function renderGoals(container) {
       <div class="metrics-grid" data-metrics>${metricCards(null)}</div>
       <p class="table-note" data-weight hidden></p>
     </section>
+    <section class="extra" data-summary hidden></section>
+    <dialog class="sheet" data-person-dialog></dialog>
     <section class="panel" aria-labelledby="staff-targets">
       <header class="panel-head">
         <h2 id="staff-targets">Цели сотрудников</h2>
         <label class="team-filter"><input type="checkbox" data-on-shift> Только в смене</label>
       </header>
+      <button class="button button-quiet" data-copy disabled>Скопировать цели в Telegram</button> <span data-copied role="status"></span>
       <div data-team>${emptyState('Загрузка целей', 'Получаем показатели магазина.')}</div>
     </section>
     <section class="panel" data-balances aria-label="Осталось закрыть за месяц" hidden></section>`
@@ -178,6 +183,18 @@ function renderGoals(container) {
   let refreshing = false
   let payload = null
 
+  const copy=container.querySelector('[data-copy]')
+  const copied=container.querySelector('[data-copied]')
+  copy.onclick=async()=>{
+    const text=message(payload)
+    try { await navigator.clipboard.writeText(text); copied.textContent='Скопировано' }
+    catch { prompt('Скопируйте текст целей',text) }
+    setTimeout(()=>{copied.textContent=''},4000)
+  }
+  team.onclick=e=>{
+    const name=e.target.closest('[data-person]')?.dataset.person
+    if(name) void person(container.querySelector('[data-person-dialog]'),payload,name,api)
+  }
   function drawTeam() {
     if (!payload) return
     const employees = filter.checked ? payload.employees.filter(person => person.shiftToday) : payload.employees
@@ -207,9 +224,18 @@ function renderGoals(container) {
     try {
       const result = await api('/goals', { signal: AbortSignal.timeout(15000) })
       if (id !== requestId) return
+      const unchanged = payload && JSON.stringify(payload)===JSON.stringify(result)
       payload = result
+      copy.disabled=!payload.store
+      const summary=container.querySelector('[data-summary]')
+      if(!unchanged) {
+        const open=summary.querySelector('details')?.open
+        summary.innerHTML=insights(result)
+        summary.hidden=!result.summary
+        if(open && summary.querySelector('details')) summary.querySelector('details').open=true
+      }
       const currentDay = dateLabel(result.date, fullDate)
-      dayLabel.textContent = currentDay
+      dayLabel.textContent = currentDay + (result.updatedAt ? ' · отчёт обновлён '+new Date(result.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' МСК':'')
       const weight = container.querySelector('[data-weight]')
       weight.hidden = !result.dayWeight
       weight.textContent = result.dayWeight
@@ -223,7 +249,8 @@ function renderGoals(container) {
       info.textContent = result.dayOne
         ? 'В первый день месяца формула Excel не рассчитывает цели продавцов.'
         : result.reportDate && !result.store ? 'Во вставке нет строки «Итого». Цели магазина появятся после её загрузки.' : ''
-      drawTeam()
+      if(result.summary?.stale) info.textContent+=' Данные старше вчерашнего дня. Проверьте дату отчёта.'
+      if(!unchanged) drawTeam()
     } catch (error) {
       if (id !== requestId) return
       info.textContent = error.message
@@ -269,6 +296,7 @@ function renderReport(container) {
     </div>`
 
   const form = container.querySelector('[data-report]')
+  const reloadHistory=historyPanel(container,api,()=>void loadVersion())
   const input = form.elements.report
   const dateInput = form.elements.date
   const save = form.querySelector('button[type=submit]')
@@ -347,7 +375,18 @@ function renderReport(container) {
     dateInput.disabled = true
     panelMessage(feedback, 'Сохраняем показатели…')
     try {
+      const parsed=parseReport(submitted.text)
+      if(parsed.totals){
+        const {list}=await api('/history?month='+submitted.date.slice(0,7))
+        const before=list.find(r=>r.date<=submitted.date && r.store===parsed.store && r.totals)
+        const decreased=before && ['turnover','accessories','services'].filter(k=>Number.isFinite(parsed.totals[k]?.fact) && parsed.totals[k].fact<before.totals[k]?.fact)
+        if(decreased?.length && !confirm('Накопленный факт снизился относительно '+before.date+'. Сохранить отчёт?')){
+          panelMessage(feedback,'Сохранение отменено. Проверьте показатели.')
+          return
+        }
+      }
       const result = await api('/report', { method: 'PUT', data: submitted })
+      reloadHistory()
       version = result
       versionLabel.textContent = `Сохранена версия ${result.revision}.`
       panelMessage(feedback, `Показатели за ${dateLabel(result.date)} сохранены. Цели доступны в разделе «Цели».`, 'success')
@@ -385,6 +424,7 @@ function selectSection() {
     else link.removeAttribute('aria-current')
   })
   logout.hidden = !token
+  document.querySelector('[data-settings]').hidden=!token
   if (!token) return
   if (selected === 'schedule') void refreshRoster()
   if (selected === 'goals') void refreshGoals()
@@ -409,6 +449,13 @@ logout.addEventListener('click', async () => {
   }
 })
 window.addEventListener('hashchange', selectSection)
+security(api,clearSession,session=>{
+  localStorage.setItem(tokenKey,session.token)
+  token=session.token
+  login.querySelector('form').reset()
+  login.close()
+  selectSection()
+})
 login.addEventListener('cancel', event => event.preventDefault())
 login.querySelector('form').addEventListener('submit', async event => {
   event.preventDefault()

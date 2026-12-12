@@ -1075,3 +1075,53 @@ body {
   .payroll-rate .plan-track { margin-left: 0; }
   .payroll-panel .payroll-table :is(.pay-actual, .pay-forecast) { padding: .45rem; border-radius: .45rem; }
 }
+/* Сводка и инструменты */
+.extra,.sheet {color:var(--ink);background:var(--paper);border:1px solid var(--hairline);padding:1.15rem;border-radius:1.15rem;min-width:0;box-shadow:0 6px 24px #203c7409}
+.extra {margin:.8rem 0}
+.extra summary {font-weight:700;cursor:pointer;color:var(--focus);padding:.35rem 0}
+.extra p,.sheet p {margin:.55rem 0;color:var(--muted)}
+.extra select {width:100%;margin-top:.4rem}
+.sheet {width:min(94vw,48rem);max-height:88dvh}
+.sheet::backdrop {background:#0b1c3c80}
+.sheet form {float:right}
+.sheet h2,.sheet h3 {margin:.75rem 0}
+.sheet button,.extra button,[data-copy] {margin:.35rem .3rem .6rem 0}
+.numbers {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.6rem;margin:.75rem 0}
+.numbers>div,.coverage {background:var(--quiet);padding:.8rem 1rem;border-radius:.85rem;display:grid;gap:.22rem}
+.numbers small,.numbers label {color:var(--muted);font-size:.92rem}
+.numbers strong {font-variant-numeric:tabular-nums;font-size:1.17rem}
+.coverage {background:#e2f6ee;color:#165c49;margin:.6rem 0}
+.coverage strong {font-size:1.15rem}
+.trend {display:block;width:100%;max-height:16rem}
+.slide {display:grid;grid-template-columns:1fr auto;align-items:center;font-weight:600;margin:.5rem 0}
+.slide input {grid-column:1/-1;width:100%;padding:0;accent-color:var(--focus)}
+.slide output {color:var(--focus)}
+.phase-switch {display:flex;gap:.3rem;background:var(--quiet);padding:.35rem;border-radius:1rem}
+.phase-switch button {border:0;border-radius:.8rem;flex:1;background:transparent;color:var(--ink);font-weight:600;padding:.75rem}
+.phase-switch [aria-pressed=true] {background:#315ab7;color:white}
+.payroll-performance {grid-template-columns:minmax(0,1fr)}
+.person-link {font-weight:700;background:none;color:var(--focus);padding:.2rem 0;border:none;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.schedule-table .current-day {box-shadow:inset 0 0 0 2px var(--focus);background:var(--quiet)}
+.dashboard-header .button-quiet {color:white;background:#193884;border-color:#aec6f5}
+.compact .data-table :is(td,th),.compact .metric,.compact .numbers>div {padding:.4rem}
+.compact .payroll-table tbody tr {padding:.55rem;gap:.35rem}
+.compact .plan-track {display:none}
+@media(max-width:760px){
+  .dashboard-header {flex-wrap:wrap;gap:.4rem;padding:.7rem}
+  .dashboard-header .wordmark {font-size:1.25rem}
+  .dashboard-header .button {padding:.55rem .65rem}
+  .dashboard-header .rail-nav {position:fixed;inset:auto 0 0;z-index:20;background:#213e80;display:grid;grid-template-columns:repeat(4,1fr);padding:.5rem .3rem calc(.5rem + env(safe-area-inset-bottom));box-shadow:0 -4px 18px #162b5920}
+  .rail-nav .rail-link {text-align:center;padding:.85rem .1rem}
+  body {padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
+  .numbers {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .numbers>div {padding:.7rem}
+  .numbers strong {font-size:1.03rem;overflow-wrap:anywhere}
+  .sheet h2 {font-size:1.25rem}
+}
+.night {color-scheme:dark;--page:#101828;--paper:#1b2941;--quiet:#253752;--ink:#f2f6ff;--muted:#bccce4;--rule:#50617b;--hairline:#394d68;--focus:#99c3ff;--positive:#82dfbc;--negative:#ffa5a1}
+.night body,.night .app-shell {background:var(--page);color:var(--ink)}
+.night :is(.panel,.screen-head,.salary-overview,.salary-plan,.metric,.input-panel,.reset-dialog,.table-wrap,.data-table,.data-table td,.data-table th,.salary-details div,.shift-input,.empty-state,.button-quiet,.phase-switch button:not([aria-pressed=true])) {background:var(--paper);color:var(--ink);border-color:var(--hairline)}
+.night :is(h1,h2,h3,h4,.lede,.amount,.metric-value,.metric-label,.salary-amount,.salary-details dd,.bonus-amount,.rate-percent,.table-note,.person-meta,.status,.salary-plan p,.salary-plan strong,.credit,.plan-percent) {color:var(--ink)}
+.night .shift-count,.night .metric-level {background:var(--quiet);color:var(--ink)}
+.night .amount.exceeded {color:var(--positive)}
+[hidden] {display:none!important}
