@@ -231,7 +231,8 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const settings = readPayrollSettings(db, report?.store)
         respond(response, {
           reportDate: report?.date ?? null,
-          settings: { bands: settings.manager.bands, region: settings.region, staffCount: settings.staffCount },
+          settings: { bands: settings.manager.bands, sellerBands: settings.seller.bands,
+            region: settings.region, staffCount: settings.staffCount },
           ...calculatePayroll(report, getSchedule(month), date, settings),
         })
       } else if (action === 'GET /api/manage') {

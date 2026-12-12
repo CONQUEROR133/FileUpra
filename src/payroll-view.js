@@ -1,5 +1,7 @@
 import { calculator } from './insights.js'
 import { escapeHtml } from './view-utils.js'
+import { renderEarnings } from './earnings-view.js'
+import './earnings.css'
 
 const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
 const wholeRubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
@@ -125,6 +127,8 @@ export function renderPayroll(container, { api, dateLabel }) {
   let requestId = 0
   let phase='actual'
   let selectedEmployeeKey = null
+  const drafts = new Map()
+  let gameOpen = false
 
   async function refresh() {
     const id = ++requestId
@@ -155,10 +159,16 @@ export function renderPayroll(container, { api, dateLabel }) {
       selectedEmployeeKey = rows[selectedIndex].key ?? null
       output.innerHTML = `
         <section class="salary-overview" aria-labelledby="salary-summary-title">
-          <header><h3 id="salary-summary-title">Выплата с премией по факту</h3>
+          <header><h3 id="salary-summary-title">Личный расчёт</h3>
             <label>Сотрудник <select data-payroll-person>${rows.map((row, index) =>
               `<option value="${index}" ${index === selectedIndex ? 'selected' : ''}>${escapeHtml(row.name)}</option>`).join('')}</select></label>
-          </header><div data-salary-summary>${employeeSummary(rows[selectedIndex])}</div>
+          </header>
+          <details class="eg-box" ${gameOpen?'open':''}>
+            <summary><span>Большая игра</span><span>Конструктор зарплаты</span></summary>
+            <div class="eg-body"></div>
+          </details>
+          <div class="eg-actual">Выплата с премией по факту</div>
+          <div data-salary-summary>${employeeSummary(rows[selectedIndex])}</div>
         </section>
         <div class="phase-switch"><button data-phase="actual">Факт</button><button data-phase="forecast">Прогноз</button><button data-phase="hours">Зарплата</button></div>
         <div class="payroll-performance">
@@ -167,6 +177,14 @@ export function renderPayroll(container, { api, dateLabel }) {
         </div>
         ${salaryTable(rows)}`
       calculator(output,result)
+      const game = output.querySelector('.eg-box')
+      game.ontoggle = () => { if(game.isConnected)gameOpen=game.open }
+      function showScenario(row){
+        const key = JSON.stringify([result.reportDate?.slice(0,7),result.settings.region,row.key])
+        if(!drafts.has(key)) drafts.set(key,{})
+        renderEarnings(game.querySelector('.eg-body'),row,result.settings,drafts.get(key))
+      }
+      showScenario(rows[selectedIndex])
       function changePhase(key){
         phase=key
         output.querySelector('.payroll-performance').hidden=key==='hours'
@@ -181,6 +199,7 @@ export function renderPayroll(container, { api, dateLabel }) {
       output.querySelector('[data-payroll-person]').addEventListener('change', event => {
         const row = rows[Number(event.currentTarget.value)]
         selectedEmployeeKey = row.key ?? null
+        showScenario(row)
         output.querySelector('[data-salary-summary]').innerHTML = employeeSummary(row)
       })
     } catch (error) {

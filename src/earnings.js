@@ -1,0 +1,98 @@
+import { results } from './payroll.js'
+
+export const keys = ['turnover','accessories','services']
+export const money = n => Math.round(n*100)/100
+const take = (metrics,field)=>Object.fromEntries(keys.map(k=>[k,metrics?.[k]?.[field]]))
+export function earningsModel(row,settings) {
+  const store=row.key==='manager'
+  const {grade,extra}=row.scenario ?? {}
+  const bands=store ? settings.bands : settings.sellerBands
+  const plan=take(row.metrics,'plan')
+  const fact=take(row.metrics,'fact')
+  if (!bands?.length || !Number.isFinite(grade) || grade<=0) return {error:'Для расчёта нужна целевая премия. Проверьте грейд или загрузите полный отчёт 1С.'}
+  if (!keys.every(k=>Number.isFinite(plan[k]) && plan[k]>0 && Number.isFinite(fact[k]) && fact[k]>=0))
+    return {error:'Для расчёта нужны положительные планы и фактические суммы оборота, аксессуаров и сервисов.'}
+  const base=Number.isFinite(row.payment.total) ? money(row.payment.total+(extra ?? 0)) : null
+  return {store,grade,bands,plan,fact,base,...row.scenario}
+}
+
+// All sales inputs are cumulative monthly amounts in rubles, including both categories.
+export function estimate(model,base,sales) {
+  const {plan,fact,bands,grade}=model
+  if (!Number.isFinite(base) || base<0) return {error:'Укажите оплату без премии за месяц.'}
+  if (!keys.every(k=>Number.isFinite(sales[k]))) return {error:'Заполните три суммы продаж за месяц.'}
+  const left=Object.fromEntries(keys.map(k=>[k,money(sales[k]-fact[k])]))
+  if (keys.some(k=>left[k]<0)) return {error:'Сумма за месяц не может быть меньше уже проданного.'}
+  if (money(left.accessories+left.services)>left.turnover)
+    return {error:'Аксессуары и сервисы входят в оборот. Увеличьте оборот или уменьшите суммы категорий.'}
+  const rates=Object.fromEntries(keys.map(k=>[k,sales[k]/plan[k]]))
+  const bonus=money(results(rates,grade,bands).bonus)
+  return {sales, rates, left, bonus, pay:money(base+bonus)}
+}
+
+// First integer satisfying a monotone test. Do not interpolate across whole KPI steps.
+function first(lo,hi,passes) {
+  while (lo<hi) {
+    const mid=lo+Math.floor((hi-lo)/2)
+    if (passes(mid)) hi=mid
+    else lo=mid+1
+  }
+  return lo
+}
+
+function gaps({plan,fact}) {
+  const gap=k=>Math.max(0,Math.ceil(money(plan[k]-fact[k])))
+  return [gap('accessories'),gap('services')]
+}
+
+export function milestone(model,base,percent) {
+  const {plan,fact}=model
+  const [a,s]=gaps(model)
+  const turnover=Math.max(Math.ceil(plan.turnover*percent/100),money(fact.turnover+a+s))
+  return estimate(model,base,{turnover,accessories:money(fact.accessories+a),services:money(fact.services+s)})
+}
+
+// Compare two independent additions to the same basket, including each sale once.
+export function opportunities(model,scenario) {
+  if (!scenario.sales) return []
+  return keys.slice(1).flatMap(key=>{
+    const add=money(model.plan[key]-scenario.sales[key])
+    if (add<=0) return []
+    const sales={...scenario.sales,[key]:model.plan[key],turnover:money(scenario.sales.turnover+add)}
+    const next=estimate(model,0,sales)
+    return [{key,add,gain:money(next.bonus-scenario.bonus)}]
+  }).sort((a,b)=>b.gain-a.gain)
+}
+
+export function targetSales(model,base,goal) {
+  if (!Number.isFinite(goal) || goal<=0) return {error:'Введите желаемую зарплату больше нуля.'}
+  const {fact,bands,plan}=model
+  const current=estimate(model,base,fact)
+  if (current.error || current.pay>=goal) return current
+  const [a,s]=gaps(model)
+  const total=a+s
+  // Close the two remaining category plans in proportion. Additions are whole rubles.
+  // Never count category sales on top of turnover or roll existing sales back.
+  function sample(turnover,parts=Math.min(turnover,total)) {
+    const acc=total ? Math.round(parts*a/total) : 0
+    return estimate(model,base,{
+      turnover:money(fact.turnover+turnover),
+      accessories:money(fact.accessories+acc),
+      services:money(fact.services+parts-acc),
+    })
+  }
+  const last=bands.at(-1)
+  let hi=Math.max(total,1,Math.ceil(plan.turnover*Math.max(1,last.start/100)-fact.turnover)+1)
+  if (last.rate===0) {
+    const max=sample(hi)
+    if (max.pay<goal) return {unreachable:true, maximum:max.pay}
+  } else {
+    while (sample(hi).pay<goal) {
+      if(hi>1e12)return {error:'Слишком большая цель. Проверьте введённую сумму.'}
+      hi*=2
+    }
+  }
+  const turnover=first(0,hi,t=>sample(t).pay>=goal)
+  const parts=first(0,Math.min(turnover,total),v=>sample(turnover,v).pay>=goal)
+  return sample(turnover,parts)
+}

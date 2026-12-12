@@ -1,4 +1,4 @@
-import { shiftHours, isWorkShift, monthProgress } from './model.js'
+import { shiftHours, isWorkShift, monthProgress, salesWindow } from './model.js'
 
 const metrics = ['turnover', 'accessories', 'services']
 const asFraction = value => Number.isFinite(value) ? value / 100 : null
@@ -20,7 +20,7 @@ function rateFractions(source) {
   return Object.fromEntries(metrics.map(key => [key, asFraction(source?.[key])]))
 }
 
-function results(rates, grade, bands) {
+export function results(rates, grade, bands) {
   const { turnover, accessories, services } = rates
   let bonus = null
   if (turnover !== null && turnover <= 0) bonus = 0
@@ -105,7 +105,13 @@ export function calculatePayroll(report, schedule, date, settings) {
     const future = planned?.slice(elapsed + 1).filter(isWorkShift).reduce((sum,s) => sum + shiftHours(s),0)
     const monthPay = Number.isFinite(pay.forecast) && Number.isFinite(future) && payroll?.hourly > 0
       ? pay.forecast + future * payroll.hourly : null
-    return { monthPay, future, sources: sources(payroll), key: `seller:${key}`, name, metrics: personalMetrics, actual, forecast, payment: pay }
+    // The scenario is separate from the booked amount and the existing forecast.
+    const scheduled = planned?.reduce((sum,d)=>sum+(shiftHours(d) ?? 0),0)
+    const hoursLeft = Number.isFinite(scheduled) && payroll?.worked >= 0 && Number.isFinite(payroll?.worked)
+      ? Math.max(0,scheduled-payroll.worked) : null
+    const extra = payroll?.hourly > 0 && hoursLeft !== null && pay.total !== null ? hoursLeft*payroll.hourly : null
+    const scenario = { grade, importedGrade:Number.isFinite(payroll?.grade), extra, hoursLeft, ...salesWindow(date,planned) }
+    return { scenario, monthPay, future, sources: sources(payroll), key: `seller:${key}`, name, metrics: personalMetrics, actual, forecast, payment: pay }
   })
 
   const storeMetrics = Object.fromEntries(metrics.map(key => [key, {
@@ -129,7 +135,8 @@ export function calculatePayroll(report, schedule, date, settings) {
   if (Number.isFinite(manager?.bonus)) actual.bonus = manager.bonus
   if (Number.isFinite(manager?.forecastBonus)) forecast.bonus = manager.forecastBonus
   const managerPayment = payment(manager, actual.bonus, forecast.bonus)
-  rows.push({ key: 'manager', name: 'УПР', sources: sources(manager), kpiSources: metrics.map(k => Number.isFinite(report.storeForecast?.[k]) && settings.manager.useStoreTotals ? '1С' : 'по дням'), grade: managerGrade, metrics: report.totals, actual, forecast, payment: managerPayment })
+  const scenario = { grade: managerGrade, importedGrade:Number.isFinite(manager?.grade), ...salesWindow(date,null,true) }
+  rows.push({ key: 'manager', name: 'УПР', scenario, sources: sources(manager), kpiSources: metrics.map(k => Number.isFinite(report.storeForecast?.[k]) && settings.manager.useStoreTotals ? '1С' : 'по дням'), grade: managerGrade, metrics: report.totals, actual, forecast, payment: managerPayment })
 
   const managerPay = rows.at(-1).payment
   needsReport ||= managerPay.actual === null || (elapsed > 0 && managerPay.forecast === null)

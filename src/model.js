@@ -285,6 +285,22 @@ const storeClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Moscow', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
 })
 
+export function salesWindow(date, days, store = false, now = new Date()) {
+  if (!store && !Array.isArray(days)) return { count:null, todayShare:null }
+  const { elapsed, length } = monthProgress(date)
+  const afterClose = storeCalendar.format(now) === date && +storeClock.format(now).slice(0,2) >= 21
+  const weights = date.startsWith('2026-12-') ? decemberWeights : null
+  let count=0, sum=0, current=0
+  for (let i=elapsed+Number(afterClose);i<length;i++) {
+    if (!store && !isWorkShift(days[i])) continue
+    const weight = weights?.[i] ?? 1
+    count++
+    sum+=weight
+    if (i===elapsed) current=weight
+  }
+  return {count, todayShare:sum ? current/sum : 0}
+}
+
 // The first import before 11:00 is the opening balance through yesterday.
 // Later readings use trading time at upload, even if viewed days later.
 export function tradingFraction(report) {
