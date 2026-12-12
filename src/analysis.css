@@ -22,6 +22,7 @@
 .sa-track, .sa-track i { display:block; height:6px; border-radius:6px; }
 .sa-track i { background:var(--focus); }
 .sa-quality { padding-bottom:12px; }
+.sa-previous { margin:18px 0 0; padding-top:16px; border-top:1px solid var(--hairline); font-size:1rem; }
 @media(max-width:760px) {
   .overview-head .context { display:grid; grid-template-columns:1fr auto; margin-block:5px; }
   .overview-head [data-updated] { grid-column:1; margin:0; width:auto; }

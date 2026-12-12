@@ -1,7 +1,7 @@
 import { test, expect } from 'vitest'
 import { receiptQuality, monthlyPace, salesChanges } from '../src/sales-analysis.js'
 import { briefing } from '../src/briefing.js'
-import { qualityView, changeView } from '../src/analysis-view.js'
+import { qualityView, changeView, storeAnalysis } from '../src/analysis-view.js'
 
 const receipt=(label,turnover,base,accessories,serviceWork,insurance)=>({label,
   facts:{turnover,base,accessories,serviceWork,insurance,services:(serviceWork??0)+(insurance??0)}})
@@ -36,6 +36,19 @@ test('incomplete detail or no core merchandise never creates a zero penetration 
 const current={store:'Архангельск',date:'2026-12-12',updatedAt:'2026-12-12T12:30Z',projectedRate:95,
   totals:{turnover:{plan:2000,fact:800},accessories:{plan:220,fact:64},services:{plan:100,fact:0}}}
 const older={...current,projectedRate:100,totals:{turnover:{fact:1000},accessories:{fact:100}}}
+test('a mismatched report shows two sources and separates the verified earlier snapshot',()=>{
+  const quality=receiptQuality({...report,totals:{...report.totals,turnover:{fact:330}}})
+  expect(quality).toMatchObject({state:'incomplete',lines:5,mismatches:['turnover'],turnover:360,reported:330})
+  const notice=qualityView(quality)
+  expect(notice).toContain('Расхождение')
+  expect(notice).toMatch(/30.₽/)
+  expect(notice).not.toContain('sa-basket')
+  const view=storeAnalysis({reportDate:current.date,updatedAt:current.updatedAt,storeName:current.store,
+    totals:current.totals,summary:{share:.5},previous:older,quality,previousQuality:receiptQuality(report)})
+  expect(view).toContain('из предыдущей загрузки')
+  expect(view).toContain('sa-basket')
+})
+
 test('compares rubles and percentage points including zeroes and declining totals',()=>{
   const changes=salesChanges(current,older)
   expect(changes[0]).toMatchObject({amount:-200,points:-5})

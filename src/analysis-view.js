@@ -1,4 +1,4 @@
-import { salesChanges, monthlyPace } from './sales-analysis.js'
+import { salesChanges, monthlyPace, salesKeys } from './sales-analysis.js'
 import { money, pct } from './overview.js'
 
 const number = n=> n.toLocaleString('ru-RU',{maximumFractionDigits:2})
@@ -40,6 +40,16 @@ function riskView(totals,summary) {
 
 export function qualityView(q) {
   if (!q) return ''
+  if (q.mismatches?.length) {
+    const names={...salesKeys,base:'Основной товар',serviceWork:'Услуги',insurance:'Страховки'}
+    return `<p class="sa-note sa-alert">Чеки расходятся с итогами 1С. Проверьте полноту выгрузки.</p>
+      ${q.mismatches.includes('turnover')?`<dl class="sa-strip">
+        ${facts('Оборот по чекам',number(q.turnover)+' ₽','Строк чеков · '+q.lines)}
+        ${facts('Итого в 1С',number(q.reported)+' ₽','Факт для расчёта плана')}
+        ${facts('Расхождение',number(q.turnover-q.reported)+' ₽','Чеки минус итог 1С')}</dl>`:''}
+      <p class="sa-note">Не сходятся показатели · ${q.mismatches.map(k=>names[k]).join(', ')}.
+      Средний чек и доли для этой версии не рассчитаны.</p>`
+  }
   if (q.state!=='ready') return `<p class="sa-note">${q.state==='missing'
     ?'Нет строк чеков. Вставьте развёрнутый отчёт 1С с чеками и итогом магазина.'
     :'Чеки не сходятся с итогами или не хватает данных. Проверьте полноту выгрузки.'}</p>`
@@ -66,6 +76,8 @@ export function storeAnalysis(data) {
       <div class="fold-content">${changeView(reading,data.previous)}</div></details>
     <details data-fold="quality"><summary>Качество продаж</summary>
       <div class="fold-content">${qualityView(data.quality)}
-      ${data.quality?.state==='ready'?'':'<p class="sa-note">В <a href="#report" data-open-history>истории отчётов</a> выберите версию с пометкой «с чеками».</p>'}
+      ${data.previousQuality && data.previous?`<h3 class="sa-previous">Сверенные чеки из предыдущей загрузки</h3>
+        <p class="sa-note">${stamp(data.previous.updatedAt)} МСК · данные на момент той загрузки</p>
+        ${qualityView(data.previousQuality)}`:data.quality?.state==='ready'?'':'<p class="sa-note">В <a href="#report" data-open-history>истории отчётов</a> выберите версию с пометкой «с чеками».</p>'}
       </div></details>`
 }

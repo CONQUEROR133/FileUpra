@@ -29,9 +29,9 @@ export function receiptQuality(report) {
   if (!lines) return {state:'missing'}
   // A blank in a 1C receipt is safe to count as zero only after reconciliation.
   if (!finite(report.totals?.turnover?.fact)) return incomplete
-  for (const k of fields) {
-    const total=report.totals[k]?.fact
-    if (!sameAmount(sums[k],total ?? 0)) return incomplete
+  const mismatches=fields.filter(k=>!sameAmount(sums[k],report.totals[k]?.fact ?? 0))
+  if (mismatches.length) return {
+    ...incomplete, mismatches, lines, turnover:sums.turnover, reported:report.totals.turnover.fact,
   }
   let sales=0, revenue=0, excluded=0, core=0, accessories=0, services=0, insurance=0, both=0, bare=0
   for (const row of receipts.values()) {

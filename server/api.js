@@ -236,6 +236,9 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const { schedule, goals, daily, pulse } = shiftData(report,date)
         const prior = report?.store && readReport(findPrior.get(month+'-01',report.date,
           report.date,report.revision,report.updatedAt,report.store))
+        const quality = report ? receiptQuality(report) : null
+        const priorQuality = report && prior && prior.date===report.date && quality?.state!=='ready'
+          ? receiptQuality(prior) : null
         respond(response, {
           date,
           reportDate: report?.date ?? null,
@@ -244,7 +247,8 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
           ...goals, daily, pulse,
           totals: report?.totals ?? null,
           previous: storeReading(prior),
-          quality: report ? receiptQuality(report) : null,
+          quality,
+          previousQuality: priorQuality?.state==='ready' ? priorQuality : null,
           summary: progressSummary(report,date,schedule),
           trend: db.prepare(`SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact
             FROM report WHERE date BETWEEN ? AND ? AND json_extract(payload,'$.store') = ?
