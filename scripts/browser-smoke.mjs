@@ -27,6 +27,30 @@ try {
   const base = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]
   assert.ok(base, line)
   browser = await chromium.launch({ executablePath: process.env.FILEUPRA_TEST_CHROMIUM || undefined })
+  // A failed dynamic import must not strand an authenticated user on a blank page.
+  const interrupted = await browser.newContext({ serviceWorkers: 'block' })
+  const retryPage = await interrupted.newPage()
+  let workspaceRequests = 0
+  let interruptedNetwork = true
+  await retryPage.route('**/assets/workspace-*.js', route => {
+    workspaceRequests++
+    return interruptedNetwork ? route.abort('failed') : route.continue()
+  })
+  await retryPage.goto(base + '/#growth', { waitUntil: 'networkidle' })
+  assert.equal(workspaceRequests, 0)
+  await retryPage.locator('#login input').fill(password)
+  await retryPage.locator('#login .button-primary').click()
+  const retry = retryPage.getByRole('button', { name: 'Обновить страницу' })
+  await retry.waitFor({ timeout: 5000 })
+  assert.equal(await retryPage.locator('[data-opening] [data-logout]').isVisible(), true)
+  assert.ok(workspaceRequests > 0)
+  interruptedNetwork = false
+  await retry.click()
+  await retryPage.locator('#growth h1').waitFor({ timeout: 5000 })
+  await retryPage.locator('[data-logout]').click()
+  await retryPage.locator('#login').waitFor()
+  await interrupted.close()
+
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
   await context.route(/^https?:\/\//, route => {
     if (new URL(route.request().url()).origin === base) return route.continue()
@@ -244,6 +268,7 @@ try {
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await context.setOffline(true)
   await page.reload()
+  await page.locator('#schedule h1').waitFor({ timeout: 5000 })
   assert.equal(await page.locator('[data-page=schedule]').isVisible(), true)
   await context.setOffline(false)
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()
