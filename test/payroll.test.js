@@ -162,7 +162,8 @@ test('различает старый отчёт и отсутствие гра�
   assert.equal(withoutSchedule.rows[4].actual.bonus, 10800)
   assert.equal(withoutSchedule.rows[4].forecast.bonus, null)
 
-  const legacy = { ...report, employees: report.employees.map(({ payroll, ...rest }) => rest) }
+  const legacy = structuredClone(report)
+  for (const employee of legacy.employees) delete employee.payroll
   assert.deepEqual(calculatePayroll(legacy, null, date), { rows: [], needsReport: true })
 })
 
