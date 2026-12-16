@@ -44,7 +44,7 @@ function receiptDetails(employees, categories) {
   return employees.filter(person => person.receipts?.length).map(person => `
     <details class="receipt-details">
       <summary>${escapeHtml(person.name)} · строк чеков: ${person.receipts.length}</summary>
-      <div class="table-wrap"><table class="data-table">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Чеки · ${escapeHtml(person.name)}"><table class="data-table">
         <thead><tr><th scope="col">Чек ККМ</th>${categories.map(({ label }) => `<th scope="col">${label}</th>`).join('')}</tr></thead>
         <tbody>${person.receipts.map(({ label, facts }) => `<tr><th scope="row">${escapeHtml(label)}</th>
           ${categories.map(({ key }) => `<td>${Number.isFinite(facts[key]) ? detailCurrency.format(facts[key]) : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
@@ -117,13 +117,13 @@ function renderReport(container) {
   container.innerHTML = `
     <header class="screen-head">
       <div class="screen-title">
-        <h2 class="section-heading" id="report-section-title">План и факт</h2>
+        <h1 class="section-heading" id="report-section-title">План и факт</h1>
         <p class="lede">Скопируйте отчёт из 1С вместе с заголовками и строкой «Итого». Можно вставить сводку или полный отчёт с чеками.</p>
       </div>
     </header>
     <div class="report-layout">
       <section class="panel" aria-labelledby="report-title">
-        <header class="panel-head"><h3 id="report-title">Вставка отчёта магазина</h3></header>
+        <header class="panel-head"><h2 id="report-title">Вставка отчёта магазина</h2></header>
         <form class="input-panel" data-report>
           <label class="field"><span>Дата показателей</span><input name="date" type="date" value="${today()}" required></label>
           <label class="field paste-field"><span>Отчёт из программы</span><textarea name="report" spellcheck="false" placeholder="Вставьте весь отчёт с помощью Ctrl+V" required></textarea></label>
@@ -134,7 +134,7 @@ function renderReport(container) {
         </form>
       </section>
       <section class="panel preview-panel" aria-labelledby="preview-title">
-        <header class="panel-head"><h3 id="preview-title">Проверка вставки</h3><span class="person-meta" data-count></span></header>
+        <header class="panel-head"><h2 id="preview-title">Проверка вставки</h2><span class="person-meta" data-count></span></header>
         <div data-preview>${emptyState('Ожидаем показатели', 'После вставки здесь будут план и факт по каждому продавцу.')}</div>
       </section>
     </div>`
@@ -187,7 +187,7 @@ function renderReport(container) {
         const categories = reportCategories.filter(({ key }) => key in employees[0].metrics)
         count.textContent = [report.store, `Продавцов: ${employees.length}`].filter(Boolean).join(' · ')
         const rows = report.totals ? [...employees, { name: 'Итого', metrics: report.totals }] : employees
-        preview.innerHTML = `<div class="table-wrap"><table class="data-table report-table">
+        preview.innerHTML = `<div class="table-wrap" tabindex="0" role="region" aria-label="Предпросмотр отчёта 1С"><table class="data-table report-table">
           <thead><tr><th scope="col">Сотрудник</th>${categories.map(metric => `<th scope="col">${metric.label}</th>`).join('')}</tr></thead>
           <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${categories.map(({ key }) => {
             const values = row.metrics[key]

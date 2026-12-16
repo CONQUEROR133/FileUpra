@@ -14,7 +14,7 @@
 .eg-box>summary span:first-child {font-size:1.075rem;font-weight:750}
 .eg-box>summary span+span,.eg-body p,.eg-goal span,.eg-steps>div,.eg-parts span {font-size:.875rem;color:var(--muted);font-weight:400}
 .eg-body {padding:4px 20px 10px}
-.eg-body h4 {font-size:1.05rem;font-weight:700;letter-spacing:-.02em;margin:0}
+.eg-body h3 {font-size:1.05rem;font-weight:700;letter-spacing:-.02em;margin:0}
 .eg-body p {margin:6px 0 12px}
 .eg-body button {min-height:44px;border:0;background:transparent;color:var(--focus);font-size:.9rem;font-weight:600}
 .eg-body button:disabled {opacity:.55}
@@ -62,7 +62,7 @@
   .eg-box>summary span+span {grid-column:1}
   .eg-box>summary::after {grid-column:2;grid-row:1/3}
   .eg-body {padding:5px 12px}
-  .eg-body h4 {font-size:.97rem}
+  .eg-body h3 {font-size:.97rem}
   .eg-fields {grid-template-columns:1fr;gap:10px;margin-top:4px}
   .eg-body p,.eg-goal span,.eg-parts span {font-size:.8125rem}
   .eg-result {padding:12px}

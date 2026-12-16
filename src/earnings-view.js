@@ -50,7 +50,7 @@ function summary(model,result,goal,manual) {
 function template(m) {
   const source=m.store?'По магазину':'Личные продажи'
   const calendar=m.count ? ` · ${m.store?'Дней':'Смен'} осталось ${m.count}`:''
-  return `<div class="eg-head"><h4>${source}${calendar}</h4>
+  return `<div class="eg-head"><h3>${source}${calendar}</h3>
     <button type="button" data-clear>Сбросить</button></div>
     <p>Укажите, сколько хотите заработать за месяц. Покажем, сколько ещё нужно продать.</p>
     <div class="eg-fields">
@@ -121,7 +121,7 @@ export function renderEarnings(root,row,settings,draft) {
         +(m.todayShare>0?item('Сегодня',Math.ceil(left*m.todayShare)):'')
     }
     const boosts=opportunities(m,result)
-    find('[data-boost]').innerHTML=boosts.length?`<h4>Как увеличить премию</h4>
+    find('[data-boost]').innerHTML=boosts.length?`<h3>Как увеличить премию</h3>
       <p>Если сверх сценария закрыть остаток плана одной категории, её продажи войдут в оборот. Варианты рассчитаны отдельно.</p>
       ${boosts.map(b=>`<p><b>${labels[b.key]}</b> · продать ещё ${rub(b.add)} → премия +${rub(b.gain)}</p>`).join('')}`:''
     const steps=ladder(m,fixed)
