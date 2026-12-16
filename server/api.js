@@ -5,10 +5,11 @@ import { accessManager } from './access.js'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
+import { bonusRisk } from '../src/growth.js'
 import { calculatePayroll } from '../src/payroll.js'
 import { receiptQuality } from '../src/sales-analysis.js'
 import { gameSeason } from './game.js'
-import { shiftSnapshot } from '../src/pulse.js'
+import { receiptOpening, shiftSnapshot } from '../src/pulse.js'
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -100,10 +101,10 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
   function goalInputs(report, date) {
     if (!report || report.date !== date) return { opening: report, previous: report }
     // Reuse archived versions so a refresh or a restart cannot move today's targets.
-    const opening = report.revision === 1 ? report : readReport(db.prepare(`
+    const opening = receiptOpening(report) ?? (report.revision === 1 ? report : readReport(db.prepare(`
       SELECT * FROM report_versions WHERE date = ? AND json_extract(payload,'$.store') = ?
       AND json_extract(payload,'$.totals.turnover.fact') IS NOT NULL
-      ORDER BY revision LIMIT 1`).get(date,report.store)) ?? report
+      ORDER BY revision LIMIT 1`).get(date,report.store)) ?? report)
     const yesterday = new Date(Date.parse(date)-86400000).toISOString().slice(0,10)
     if (tradingFraction(opening) === 0 && opening.totals) {
       return { opening, previous: { ...opening, date: yesterday } }
@@ -223,7 +224,13 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
           if (!/(?:^|[^\p{L}])архангельск(?!\p{L})/iu.test(row.store)) continue
           const report = readReport(row)
           const { totals, employees } = report
-          const people = employees.filter(p=>!p.manager).map(({name,metrics})=>({name,metrics}))
+          const settings=readPayrollSettings(db,report.store)
+          const payroll=calculatePayroll(report,getSchedule(date.slice(0,7)),date,settings)
+          const risks=new Map(payroll.rows.filter(r=>r.key!=='manager')
+            .map(r=>[r.key,bonusRisk(r,settings.seller.bands)]))
+          const people = employees.filter(p=>!p.manager).map(({key,name,metrics})=>({
+            name,metrics,risks:risks.get('seller:'+key)
+          }))
           return respond(response,{ totals, people, pulse:shiftData(report,date).pulse })
         }
         return respond(response,{ empty:true })
@@ -267,7 +274,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
           previous: storeReading(prior),
           quality,
           previousQuality: priorQuality?.state==='ready' ? priorQuality : null,
-          summary: progressSummary(report,date,schedule),
+          summary: progressSummary(report,date,schedule,pulse.fraction),
           trend: db.prepare(`SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact
             FROM report WHERE date BETWEEN ? AND ? AND json_extract(payload,'$.store') = ?
             ORDER BY date`).all(month+'-01',date,report?.store ?? ''),

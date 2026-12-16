@@ -16,7 +16,7 @@ const item = (label,amount)=>`<div><span>${label}</span><b>${rub(amount)}</b></d
 function ladder(model,base) {
   if (base===null) return ''
   const rows=[]
-  for(const step of [80,90,95,100,110,120,140,165]){
+  for(const step of [80,85,90,95,100,105,110,120]){
     const scenario=milestone(model,base,step)
     if(scenario.error || Math.floor(scenario.rates.turnover*100+1e-8)!==step) continue
     rows.push(`<button type="button" data-step="${step}">
@@ -31,7 +31,7 @@ function summary(model,result,goal,manual) {
   if(result.error)return `<p class="eg-alert">${result.error}</p>`
   if(result.unreachable)return `<p class="eg-alert">При этой оплате без премии максимум по шкале — ${rub(result.maximum)}. Уменьшите цель.</p>`
   const gap = goal===null ? null : money(goal-result.pay)
-  const status=gap===null ? (manual?'Ваши суммы':'Пример по плану')
+  const status=gap===null ? (manual?'Ваши суммы':'При закрытии планов')
     : gap>0 ? 'До цели '+rub(gap) : gap<0 ? 'Выше цели на '+rub(-gap) : 'Цель достигнута'
   const note = goal!==null && !manual && !result.left.turnover ? 'Для этой цели достаточно текущих продаж.'
     : !model.count && result.left.turnover>0 ? model.count===0
@@ -42,6 +42,8 @@ function summary(model,result,goal,manual) {
     <div class="eg-parts">${item('Премия',result.bonus)}
       <div><span>Полных % оборота</span><b>${fullPercent(result.rates.turnover)}</b></div>
       ${item('Ещё продать',result.left.turnover)}</div>
+    ${result.left.turnover>0?`<p>Из них на аксессуары — ${rub(result.left.accessories)}, на сервисы — ${rub(result.left.services)}.</p>
+      ${model.todayShare>0?'<p><b>Сегодня · '+rub(Math.ceil(result.left.turnover*model.todayShare))+' оборота</b></p>':''}`:''}
     ${note?`<p>${note}</p>`:''}`
 }
 
@@ -50,13 +52,18 @@ function template(m) {
   const calendar=m.count ? ` · ${m.store?'Дней':'Смен'} осталось ${m.count}`:''
   return `<div class="eg-head"><h4>${source}${calendar}</h4>
     <button type="button" data-clear>Сбросить</button></div>
+    <p>Укажите, сколько хотите заработать за месяц. Покажем, сколько ещё нужно продать.</p>
     <div class="eg-fields">
       <label>Желаемая зарплата, ₽${input('goal','Желаемая зарплата','Например, 100 000')}</label>
-      <label>Без премии за месяц, ₽${input('base','Оплата за месяц без премии','Укажите сумму')}</label>
+      <details class="eg-base" ${m.base===null?'open':''}>
+        <summary>Оплата за часы · <span data-base-value></span></summary>
+        <label>Часы и доплаты за весь месяц, ₽${input('base','Оплата за месяц без премии','Например, 35 000')}</label>
+        <p>Сложите оплату всех смен и доплаты за месяц. Премию за продажи посчитаем отдельно. Например, 160 ч × 250 ₽ + 2 000 ₽ доплат = 42 000 ₽.</p>
+        <p data-base-hint></p>
+      </details>
     </div>
-    <p data-base-hint></p>
     <div class="eg-result" role="status" aria-live="polite" aria-atomic="true"></div>
-    <h4>Продажи за месяц</h4>
+    <details class="eg-manual"><summary>Изменить продажи вручную</summary>
     <p>Введите зарплату выше или измените суммы ниже. Аксессуары и сервисы входят в оборот.</p>
     <div class="eg-goals">${keys.map(k=>`<div class="eg-goal">
       <div><strong>${labels[k]}</strong><span>План ${rub(m.plan[k])} · Факт ${rub(m.fact[k])}</span></div>
@@ -66,6 +73,7 @@ function template(m) {
       <button type="button" data-auto>Рассчитать по цели</button>
       <button type="button" data-fact>Подставить факт</button>
     </div>
+    </details>
     <details class="eg-ladder"><summary>Потенциал заработка</summary><div data-boost></div><div data-steps></div></details>
     <details class="eg-info"><summary>Как устроен расчёт</summary>
       <p>Целевая премия ${rub(m.grade)} · ${m.importedGrade?'из 1С':'расчёт по грейду'}. ${m.store?'Шкала управляющего.':'Шкала продавцов V2.'} Учитываются полные проценты оборота. Влияние аксессуаров и сервисов ограничено 100% плана каждой категории.</p>
@@ -94,15 +102,18 @@ export function renderEarnings(root,row,settings,draft) {
     const result=goal.value.trim() && (target===null || target===0) ? {error:'Укажите желаемую зарплату больше нуля.'}
       : manual ? estimate(m,fixed,amount())
       : target!==null ? targetSales(m,fixed,target) : milestone(m,fixed,100)
-    if(!manual)fill(result.sales)
+    if(!manual)fill(result.sales??m.fact)
     draft.goal=goal.value
     draft.base=custom?base.value:undefined
     draft.sales=manual?amount():null
+    find('[data-base-value]').textContent=fixed===null?'укажите сумму':rub(fixed)
     find('[data-base-hint]').textContent=custom ? 'Оплата без премии задана вручную для этого сценария.'
       : m.base===null ? 'В отчёте нет оплаты без премии. Введите её вручную.'
       : m.extra!=null ? 'Учтено начисленное и ещё '+m.hoursLeft+' ч по тарифу 1С без будущих доплат.'
       : 'Взято начисленное без премии. Если ожидаете ещё оплату за часы, укажите сумму за весь месяц.'
     find('.eg-result').innerHTML=summary(m,result,target,manual)
+    if(!manual && result.sales && fixed!==null && !custom && m.extra==null)
+      find('.eg-result').insertAdjacentHTML('beforeend','<p>Учтены только начисленные часы. Чтобы добавить будущие смены, уточните оплату за часы выше.</p>')
     for(const k of keys){
       const left=result.left?.[k]
       find(`[data-rest="${k}"]`).innerHTML=left===undefined?'':item('Осталось',left)
@@ -139,6 +150,8 @@ export function renderEarnings(root,row,settings,draft) {
       goal.value=''
       base.value=value(m.base)
       manual=custom=false
+      find('.eg-base').open=m.base===null
+      find('.eg-manual').open=false
     }else if(button.hasAttribute('data-auto'))manual=false
     else{
       manual=true

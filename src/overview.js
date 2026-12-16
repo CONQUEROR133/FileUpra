@@ -5,7 +5,7 @@ export const stat = (title,value) => `<div><dt>${title}</dt><dd>${value}</dd></d
 const day = d => Number(d.slice(-2))
 const compact = new Intl.NumberFormat('ru-RU',{notation:'compact',maximumFractionDigits:2})
 
-// The card uses the trajectory through the report date. Details retain the full month.
+// The card uses the trajectory through the report date.
 export function series({summary:s,reportDate,trend}) {
   const values = new Map(trend.map(t=>[t.date,t.fact]))
   values.set(reportDate,s.fact)
@@ -57,11 +57,10 @@ export function overview(result) {
   const left = done!==null ? s.plan-s.fact : null
   const toDate = rows.slice(0,day(reportDate))
   const byDate = toDate.at(-1)
-  const cutoff = s.fraction === 0
-    ? (day(reportDate) > 1 ? 'По '+date(rows[day(reportDate)-2].date)+' включительно' : 'Начало месяца')
-    : s.fraction < 1 ? date(reportDate)+' · '+new Date(result.updatedAt).toLocaleTimeString('ru-RU',
-      {timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})+' МСК' : date(reportDate)
-  const rate = s.projectedRate === undefined ? s.weighted : s.projectedRate
+  const cutoff = s.fraction===0
+    ? (day(reportDate)>1?'По '+date(rows[day(reportDate)-2].date)+' включительно':'Начало месяца')
+    : date(reportDate)+(s.fraction<1 && result.updatedAt?' · '+new Date(result.updatedAt).toLocaleTimeString('ru-RU',
+      {timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})+' МСК':'')
   return `<div class="month-grid">
     <div class="month-kpi">
       <h2>План на ${month}</h2>
@@ -72,22 +71,12 @@ export function overview(result) {
         `<p class="hint">${left>0?'Осталось до плана':left<0?'Сверх плана':'План выполнен'} ${left?money(Math.abs(left)):''}</p>`}
     </div>
     <div class="month-chart">
-      <div class="row-title"><h2>Оборот на ${date(reportDate,'long')}</h2>
+      <div class="row-title"><h2>Оборот · ${cutoff}</h2>
         ${s.share===0?'':pace(byDate)}</div>
       <div class="chart-body">
         ${done===null?'':`<p class="legend"><span>Факт</span><span>План</span>С начала месяца, ₽</p>${plot(toDate,'actual-area')}`}
       </div>
       <p class="mobile-plan">План на момент отчёта · ${money(byDate.plan)}</p>
     </div>
-  </div>
-  <details data-fold="month"><summary>Динамика и прогноз</summary>
-    <div class="fold-content">
-      <dl class="pair">${stat(s.weights?'Прогноз по весам':'Прогноз по темпу',pct(rate))}${stat('Прогноз 1С',pct(s.forecast))}</dl>
-      <p class="hint">${cutoff} · ${s.weights?'вес':'доля'} месяца ${pct(s.share*100)}.
-        ${s.share===0?'Для прогноза нужна первая продажа или дневной отчёт.':Number.isFinite(s.projected)?'При текущем темпе оборот за месяц составит '+money(s.projected)+'.':'Недостаточно данных для прогноза.'}</p>
-      ${done===null?'':`<p class="legend"><span>Факт</span><span>План</span>Весь месяц, ₽</p>${plot(rows,'month-area')}`}
-      <table class="sales-table trend-list" aria-label="Оборот с начала месяца, рубли"><thead><tr><th scope="col">Дата</th><th scope="col">План</th><th scope="col">Факт</th></tr></thead>
-      <tbody>${rows.map(r=>`<tr><th scope="row">${date(r.date)}</th><td>${money(r.plan)}</td><td>${money(r.fact)}</td></tr>`).join('')}</tbody></table>
-    </div>
-  </details>`
+  </div>`
 }

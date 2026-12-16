@@ -42,7 +42,9 @@
 .gm-island span{position:absolute;z-index:2;right:14px;bottom:12px;font-size:.8rem;font-weight:600;background:#071536d6;padding:6px 10px;border-radius:8px;pointer-events:none}
 .gm-meter{background:var(--quiet);height:7px;overflow:hidden;border-radius:9px;margin:9px 0}
 .gm-meter i{display:block;height:100%;width:var(--fill);background:var(--focus);border-radius:inherit}
-.gm-hero .gm-meter{background:#304363;height:9px;margin:18px 0 10px}
+.gm-copy{background:radial-gradient(ellipse at 5% 10%,#2954aa55,transparent 75%)}
+.gm-hero .gm-meter::after{content:"";position:absolute;inset:0 auto 0 83.3333%;width:2px;background:white}
+.gm-hero .gm-meter{position:relative;box-shadow:0 0 18px #42e7df33;background:#304363;height:9px;margin:18px 0 10px}
 .gm-hero .gm-meter i{background:linear-gradient(90deg,#62bdf9,#77f0cb)}
 .gm-path{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:1px solid var(--hairline)}
 .gm-path button,.gm-badge{background:none;color:var(--ink);border:0;display:grid;justify-items:center;gap:3px;padding:13px 3px;align-content:start}

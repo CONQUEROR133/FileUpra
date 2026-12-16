@@ -1,12 +1,25 @@
 import {test} from 'vitest'
 import assert from 'node:assert/strict'
-import { evaluateShares, growthReport } from '../src/growth.js'
+import { bonusRisk, evaluateShares, growthReport } from '../src/growth.js'
 import { growthContent } from '../src/growth-view.js'
 
 function values(accessories,services) {
   return { turnover:{plan:10000,fact:1000}, accessories:{plan:1100,fact:accessories}, services:{plan:500,fact:services} }
 }
 const store={date:'2026-12-12',store:'Тест',totals:values(90,50),people:[{name:'Тестовый продавец',metrics:values(80,30)}]}
+test('Риск премии сравнивает два состава продаж при одном обороте',()=>{
+  const row={key:'seller:a',payment:{},scenario:{grade:50000},metrics:{
+    turnover:{plan:1000000,fact:500000},accessories:{plan:100000,fact:40000},services:{plan:50000,fact:20000}}}
+  const bands=[{start:0,rate:.01}]
+  const risks=bonusRisk(row,bands)
+  assert.deepEqual(risks.all,{turnover:1000000,low:32000,high:50000,loss:18000})
+  assert.equal(risks.accessories.loss,8000)
+  assert.equal(risks.services.loss,8000)
+  assert.equal(risks.insurance,undefined)
+  assert.equal(bonusRisk({...row,scenario:{}},bands),null)
+  assert.match(growthContent({totals:row.metrics,people:[{name:'А',metrics:row.metrics,risks}]}),/18.000 ₽/)
+})
+
 test('личные знаменатели и отклонения в п.п., а не процент от плана',()=>{
   const g=growthReport(store)
   assert.deepEqual(g.store.below.map(k=>[k.plan,k.fact,k.delta]),[[11,9,-2]])

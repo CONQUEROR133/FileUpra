@@ -104,7 +104,7 @@ export function bonusImpact(row,bands,previous,current) {
   const receipts=comparable?newBaskets(previous,current):null
   const additions=opportunities(model,now)
   const start=Math.floor(now.rates.turnover*100+1e-8)+1
-  const end=Math.max(...bands.map(b=>b.start),start)+1
+  const end=Math.min(120,Math.max(...bands.map(b=>b.start),start)+1)
   let next=null
   for(let n=start;n<=end;n++) {
     const sales={...model.fact,turnover:Math.ceil(model.plan.turnover*n/100)}

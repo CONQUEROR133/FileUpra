@@ -1,3 +1,5 @@
+.gr-impact{margin:12px 0;padding:12px 14px;border-radius:12px;background:linear-gradient(115deg,color-mix(in srgb,var(--focus) 10%,var(--paper)),var(--quiet));font-size:.9rem;line-height:1.55;font-variant-numeric:tabular-nums}
+.gr-impact b{color:var(--focus)}
 /* Five destinations share the same header on all screens. */
 @media(max-width: 860px) {
   .dashboard-header { flex-wrap:wrap; gap:0; padding-top:4px; }

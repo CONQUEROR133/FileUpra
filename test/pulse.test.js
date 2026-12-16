@@ -1,5 +1,5 @@
 import {test,expect} from 'vitest'
-import {pace,shiftSnapshot,pulseMetrics} from '../src/pulse.js'
+import {receiptOpening,pace,shiftSnapshot,pulseMetrics} from '../src/pulse.js'
 import {evaluateShares,recovery} from '../src/growth.js'
 import {growthContent} from '../src/growth-view.js'
 
@@ -16,6 +16,26 @@ const goals={store:{values:{turnover:7000}},employees:[
   {name:'В',shiftToday:false}]}
 const daily={values:{turnover:6000,accessories:900,services:360},totalHours:18,
   team:[{name:'А',hours:8,target:6000*8/18},{name:'Б',hours:10,target:6000*10/18}]}
+
+test('Повторная загрузка с утренними продажами не обнуляет оборот. Учитываются возвраты',()=>{
+  const line=(day,t,a,s)=>({label:'Чек ККМ 1 от '+day+'.12.2026 10:11:12',facts:{turnover:t,accessories:a,services:s}})
+  const receipts=[line(11,18000,2300,800),line(12,2500,200,200),line(12,-500,0,0)]
+  const report={...am,employees:[{...am.employees[0],receipts},
+    {...am.employees[1],receipts:[line(11,30000,2500,1000)]}]}
+  const start=receiptOpening(report)
+  expect(start.totals.turnover.fact).toBe(48000)
+  for(const latest of [report,{...report,revision:2,updatedAt:pm.updatedAt}]){
+    const pulse=shiftSnapshot(date,start,latest,goals,daily)
+    expect(pulse.store.actual).toEqual({turnover:2000,accessories:200,services:200})
+    expect(pulse.team[0].actual.turnover).toBe(2000)
+    expect(pulseMetrics(pulse,true).store.turnover.done).toBeCloseTo(100/3)
+  }
+  expect(receiptOpening({...report,totals:pm.totals})).toBeNull()
+  for(const label of ['Чек ККМ 1','от 13.12.2026','от 30.11.2026']){
+    receipts[0].label=label
+    expect(receiptOpening(report)).toBeNull()
+  }
+})
 
 test('Середина дня, 15:30 в Москве, отставание, опережение и возврат',()=>{
   const r=pace(627603,358000,.5)
@@ -42,6 +62,7 @@ test('Утром, при пропусках и чужих данных нет в
   expect(shiftSnapshot(date,am,{...pm,totals:null},goals).state).toBe('incomplete')
   const same=shiftSnapshot(date,am,{...pm,totals:am.totals},goals)
   expect(same.store.actual.turnover).toBe(0)
+  expect(pulseMetrics(same,false).store.turnover).toMatchObject({done:null,forecast:null,gap:null})
 })
 
 test('Сотрудники сопоставляются по ключу, ноль отличается от пропуска, цели по часам и личные',()=>{

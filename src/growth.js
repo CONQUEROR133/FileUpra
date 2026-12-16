@@ -1,3 +1,28 @@
+import { earningsModel, estimate, money } from './earnings.js'
+
+// Compare the same final turnover with two sales mixes. Count category sales once.
+export function bonusRisk(row,bands) {
+  const model=earningsModel(row,{sellerBands:bands})
+  if(model.error || !model.fact.turnover)return null
+  const {plan,fact}=model
+  const categories=['accessories','services']
+  if(fact.accessories+fact.services>fact.turnover)return null
+  const risks={}
+  for(const key of ['all',...categories]){
+    const selected=categories.filter(k=>key==='all'||k===key)
+    const needed=selected.reduce((sum,k)=>sum+Math.max(0,plan[k]-fact[k]),0)
+    const turnover=money(Math.max(plan.turnover,fact.turnover+needed))
+    const mix={turnover}
+    for(const k of categories)mix[k]=money(fact[k]*turnover/fact.turnover)
+    const recovered={...mix}
+    for(const k of selected)recovered[k]=Math.max(plan[k],mix[k])
+    const low=estimate(model,0,mix),high=estimate(model,0,recovered)
+    if(low.error||high.error)continue
+    risks[key]={turnover,low:low.bonus,high:high.bonus,loss:money(high.bonus-low.bonus)}
+  }
+  return risks
+}
+
 export const indicators = [
   ['accessories', 'Аксессуары'],
   ['services', 'Сервисы'],
@@ -46,7 +71,7 @@ export function evaluateShares(metrics, filter = 'all') {
 
 export function growthReport(row, filter = 'all') {
   const store = evaluateShares(row.totals, filter)
-  const people = row.people.map(p => ({ name:p.name, ...evaluateShares(p.metrics, filter) }))
+  const people = row.people.map(p => ({ name:p.name, risk:p.risks?.[filter], ...evaluateShares(p.metrics, filter) }))
   const attention = people.filter(p => p.below.length)
   const checked = people.filter(p => p.below.length || p.met.length)
   const allMet = [store, ...people].every(g => g.met.length && !g.below.length && !g.missing.length)

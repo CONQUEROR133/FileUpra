@@ -83,10 +83,10 @@ function team(data,level){
   return `<div class="gm-hero">
     <div class="gm-copy">
       <span class="gm-eyebrow">Маяк Архангельска</span>
-      <div class="gm-total">${pct(data.rate)}</div>
-      <div>План оборота за месяц</div>
-      ${bar(data.rate,100)}
-      <div class="gm-amount">Факт ${money(data.fact)} · план ${money(data.plan)}</div>
+      <div class="gm-total">${valid(data.rate)?pct(Math.min(data.rate,120)):'—'}</div>
+      <div>Шкала маяка · до 120% плана</div>
+      ${bar(data.rate,120)}
+      <div class="gm-amount">Факт ${money(data.fact)}${data.rate>120?' ('+pct(data.rate)+')':''} · план ${money(data.plan)}</div>
       <div class="gm-unlock">${!valid(data.rate)?'Для расчёта нужен оборот магазина':next?`До этапа «${next[1]}» · ${money(Math.ceil(data.plan*next[0]/100-data.fact))}`:'Открыты все этапы'}</div>
     </div>
     <div class="gm-island"><canvas tabindex="0" aria-label="Маяк. Поворачивайте пальцем или стрелками влево и вправо"></canvas>

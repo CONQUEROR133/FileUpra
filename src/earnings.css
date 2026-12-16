@@ -21,11 +21,13 @@
 .eg-body button:hover:enabled {text-decoration:underline}
 .eg-head,.eg-pay,.eg-actions {display:flex;gap:8px;align-items:center;justify-content:space-between}
 .eg-head button {flex:none;padding:0}
+.eg-base summary{flex-wrap:wrap;gap:4px 8px}
+.eg-base{min-width:0}
 .eg-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:8px}
 .eg-body label {font-size:.875rem;font-weight:550;min-width:0;color:var(--ink);display:grid;gap:5px}
 .eg-body input {width:100%;margin:0;border-radius:10px;font-size:1rem;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;background:var(--paper)}
 .eg-body [data-amount=goal] {border-color:var(--focus)}
-.eg-result {border-radius:14px;background:var(--quiet);padding:16px 18px;margin:16px 0 20px}
+.eg-result {border-radius:14px;background:linear-gradient(115deg,color-mix(in srgb,var(--focus) 8%,var(--paper)),var(--quiet));border:1px solid var(--hairline);padding:16px 18px;margin:16px 0 20px}
 .eg-result .eg-alert,.eg-short {color:var(--warning);margin:0}
 .eg-pay {flex-wrap:wrap}
 .eg-pay span {color:var(--muted);font-size:.875rem}

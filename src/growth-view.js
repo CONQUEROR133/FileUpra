@@ -49,6 +49,18 @@ function breakdown(group, shop=false) {
     ${missing.length?`<div class="gr-unknown">${heading(empty,'')}<p>${missing.map(m=>m.label).join(', ')}</p></div>`:''}`
 }
 
+function impact(p) {
+  if(!p.below.length)return ''
+  if(!p.below.some(m=>['accessories','services'].includes(m.key)))
+    return '<p class="gr-foot">Отдельного коэффициента премии для этой доли нет.</p>'
+  const r=p.risk
+  if(!r)return '<p class="gr-foot">Для сравнения премий нужны личные планы, продажи, грейд и достижимый состав продаж.</p>'
+  return `<div class="gr-impact"><b>${r.loss>0?'Разница в зарплате · −'+decimal.format(r.loss)+' ₽':'При таком обороте разницы в премии нет'}</b>
+    <div>Оборот в обоих случаях · ${money(r.turnover)}</div>
+    <div>При текущих долях · ${decimal.format(r.low)} ₽ премии</div>
+    <div>При закрытии планов · ${decimal.format(r.high)} ₽ премии</div></div>`
+}
+
 function person(p) {
   const primary = p.below[0]
   const partial = p.missing.length > 0
@@ -61,8 +73,9 @@ function person(p) {
       <span class="gr-preview ${style}">${note}</span>
       ${primary?`<span class="gr-priority">Главный недобор · ${primary.label}</span>`:''}
       ${partial && (primary || p.met.length)?`<span class="gr-priority">Нет данных · ${p.missing.map(m=>m.label).join(', ')}</span>`:''}
+      ${p.risk?.loss>0?'<span class="gr-priority gr-red">Под риском '+decimal.format(p.risk.loss)+' ₽ премии</span>':''}
     </summary>
-    <div class="gr-details">${breakdown(p)}</div>
+    <div class="gr-details">${impact(p)}${breakdown(p)}</div>
   </details>`
 }
 
@@ -75,7 +88,7 @@ function singleMetric(p) {
     <div class="gr-pair"><span>${m.delta<0?'Ниже плана':'План выполнен'}</span>
       <b><span class="visually-hidden">Отклонение </span>${points(m.delta)}</b></div>
     <div class="gr-amounts"><span>Факт <b>${percent(m.fact,digits)}</b></span><span>План <b>${percent(m.plan,digits)}</b></span></div>
-    ${recoveryLine(m)}
+    ${impact(p)}${recoveryLine(m)}
   </li>`
 }
 
@@ -98,6 +111,7 @@ export function growthContent(row, filter='all') {
       </section>
       <section class="gr-box gr-team">
         <div class="gr-lead"><h2>Сотрудники</h2>${people.length?`<span>${staff}</span>`:''}</div>
+        ${attention.length?'<p class="gr-context">Сравниваем премию V2 при одинаковом обороте и оплате часов. На неё влияют аксессуары и сервисы. Оценки по фильтрам не складываются. Итог — по 1С.</p>':''}
         ${!people.length ? `<p class="gr-foot">${empty}</p>` : filter==='all'
           ? people.map(person).join('') : `<ul>${people.map(singleMetric).join('')}</ul>`}
       </section>
