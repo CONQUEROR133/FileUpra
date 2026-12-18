@@ -732,6 +732,20 @@ h3 {
   font-size: 0.81rem;
 }
 
+/* The sign-in screen renders before the dashboard stylesheet is loaded. */
+:root:has(.app-shell[hidden]) { font-size: 100%; --display-font: var(--body-font); }
+.app-shell[hidden] + .credit { display: none; }
+[data-opening] { margin: 20vh auto; width: min(28rem, 90%); padding: 1rem; text-align: center; }
+[data-opening] button { margin: 1rem .5rem 0; }
+#login { border: 1px solid var(--hairline); border-radius: 18px; box-shadow: 0 16px 48px #13274b24; }
+#login::backdrop { background: radial-gradient(ellipse at 50% 70%, #366ac01f, transparent 70%); }
+#login .field { margin: 1.25rem 0 0; }
+#login input { font-size: 1rem; }
+#login button { width: 100%; border-radius: 10px; }
+#login button + button { margin-top: .5rem; }
+#login .button-primary { background: #2554ca; }
+#login .button-primary:hover:enabled { background: #193e9c; }
+
 .reset-dialog {
   width: min(29rem, calc(100% - 2rem));
   padding: 1.5rem;
