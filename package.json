@@ -12,10 +12,14 @@
     "build": "vite build && node scripts/pack-server.mjs",
     "preview": "vite preview --host 127.0.0.1 --strictPort",
     "start": "node --env-file-if-exists=.env server/index.js",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "test:browser": "node scripts/browser-smoke.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
     "playwright": "^1.65.2",
     "vite": "^8.0.0",
     "vite-plugin-pwa": "^2.0.0",

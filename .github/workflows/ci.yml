@@ -21,6 +21,7 @@ jobs:
           install: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level moderate
+      - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium

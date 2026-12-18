@@ -6,7 +6,7 @@ const signed = (n,unit)=> {
   if (!Number.isFinite(n)) return 'Нет данных'
   const value=Number(n.toFixed(2))
   const sign=value>0?'+':value<0?'−':''
-  return `<span class="${value>0?'sa-up':value<0?'sa-down':''}">${sign}${number(Math.abs(value))} ${unit}</span>`
+  return `<span class="${value>0?'sa-up':value<0?'sa-down':''}">${sign}${number(Math.abs(value))}\u00a0${unit}</span>`
 }
 const stamp = v=>new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',
   day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'})
