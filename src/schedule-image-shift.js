@@ -14,6 +14,7 @@ function unknown() {
 
 // Count enclosed white regions at a lighter threshold, where thin strokes are continuous.
 // An 8 has two counters; 10 and 10М have one tall counter inside the zero.
+/** @param {Uint8Array} ink @param {number} width @param {number} height */
 function counters(ink, width, height) {
   const heights = []
   for (let i = 0; i < ink.length; i++) {
@@ -38,6 +39,7 @@ function counters(ink, width, height) {
   return heights
 }
 
+/** @param {Uint8Array} mask @param {number} stride @param {{left:number,right:number,top:number,bottom:number}} box @param {string[]} rows */
 function matchError(mask, stride, box, rows) {
   const width = rows[0].length
   const height = rows.length
@@ -62,9 +64,11 @@ function matchError(mask, stride, box, rows) {
   return distance / (width * height)
 }
 
+/** @param {Pick<ImageData,'data'|'width'|'height'>} image @param {{x:number,y:number,width:number,height:number}} bounds */
 export function readScheduleShift(image, bounds) {
   const { x, y, width, height } = bounds
   if (width < 4 || height < 5 || x < 0 || y < 0 || x + width > image.width || y + height > image.height) return unknown()
+  /** @type {number[][]} */
   const channels = [[], [], []]
   for (let row = 0; row < height; row++) {
     for (let col = 0; col < width; col++) {
