@@ -84,7 +84,7 @@ export function renderSchedule(screen, { api }) {
   screen.innerHTML = `
     <header class="screen-head">
       <div>
-        <h2 class="section-heading" id="schedule-section-title">График смен</h2>
+        <h1 class="section-heading" id="schedule-section-title">График смен</h1>
       </div>
       <div class="head-controls">
         <label class="field">
@@ -95,14 +95,14 @@ export function renderSchedule(screen, { api }) {
     </header>
     <section class="panel" aria-labelledby="schedule-title">
       <div class="panel-head">
-        <h3 id="schedule-title">Сотрудники и смены</h3>
+        <h2 id="schedule-title">Сотрудники и смены</h2>
         <p>Введите смены вручную, загрузите скриншот или вставьте его через Ctrl+V. Выходные оставьте пустыми.</p>
       </div>
       <div class="schedule-editor" data-editor></div>
     </section>
     <dialog class="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
       <form method="dialog">
-        <h3 id="reset-title">Сбросить график?</h3>
+        <h2 id="reset-title">Сбросить график?</h2>
         <p id="reset-description" data-reset-description></p>
         <div class="reset-actions">
           <button class="button" value="cancel" autofocus>Отмена</button>

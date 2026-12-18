@@ -515,7 +515,7 @@ h3 {
   font-size: 0.9rem;
 }
 
-.empty-state h3 + p {
+.empty-state :is(h2,h3) + p {
   margin-top: 0.18rem;
 }
 
@@ -984,7 +984,7 @@ body {
   justify-content: space-between;
   gap: .5rem 1rem;
 }
-.salary-overview h3 { font-size: clamp(1.15rem, 2vw, 1.5rem); }
+.salary-overview h2 { font-size: clamp(1.15rem, 2vw, 1.5rem); }
 .salary-overview label, .salary-plan p { color: var(--muted); font-size: .87rem; }
 .salary-overview select { margin-left: .35rem; color: #284c9e; font-weight: 650; }
 .salary-amount {
@@ -1015,7 +1015,7 @@ body {
 }
 .salary-details dd { margin: .25rem 0 0; font-size: 1.1rem; font-weight: 750; }
 .salary-details > div:last-child { border-color: #aedccc; background: #f2fbf7; }
-.salary-plan h4 { margin: 0; font-size: .93rem; }
+.salary-plan h3 { margin: 0; font-size: .93rem; }
 .plan-percent {
   color: #304e96;
   background: #f1f5ff;
@@ -1045,8 +1045,8 @@ body {
   background: linear-gradient(105deg, var(--tint), white);
   border-bottom: 1px solid var(--hairline);
 }
-.payroll-panel .panel-head h3 { display: flex; align-items: center; gap: .65rem; font-size: 1.2rem; }
-.payroll-panel .panel-head h3::before { content: ""; width: .3rem; height: 1.2rem; border-radius: 1rem; background: var(--phase); }
+.payroll-panel .panel-head h2 { display: flex; align-items: center; gap: .65rem; font-size: 1.2rem; }
+.payroll-panel .panel-head h2::before { content: ""; width: .3rem; height: 1.2rem; border-radius: 1rem; background: var(--phase); }
 .payroll-panel .payroll-table thead th { color: #52627b; background: #fbfcff; }
 .payroll-panel .payroll-table :is(th, td) { padding: .8rem .85rem; }
 .payroll-rate { font-weight: 650; }

@@ -90,6 +90,13 @@ try {
   const written = page.waitForResponse(r => r.url().endsWith('/api/report') && r.request().method() === 'PUT')
   await page.locator('[data-report] button[type=submit]').click()
   assert.equal((await written).status(), 200)
+  const preview=page.getByRole('region',{name:'Предпросмотр отчёта 1С'})
+  await preview.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(()=>(document.activeElement?.scrollLeft??0)>0,null,{timeout:3000})
+  for(const section of await page.locator('main > section').all()){
+    assert.equal(await section.locator('h1').count(),1)
+  }
   const sample={actual:{turnover:358000,accessories:31000,services:9800},
     hours:{turnover:627603,accessories:72135,services:38893}}
   await page.route('**/api/growth',async route=>{
@@ -164,6 +171,8 @@ try {
   await page.locator('[data-gm-events] summary').click()
   assert.match(await page.locator('[data-stage-label]').innerText(),/Северное сияние/)
   await checkWidth()
+  const locked=page.locator('.gm-badge').filter({hasText:'Закрыто'}).first()
+  assert.match(await locked.ariaSnapshot(),/button ".*Закрыто"/)
   await page.locator('.gm-badge').first().click()
   await page.locator('.gm-prize[open] canvas').press('ArrowRight')
   await page.keyboard.press('Escape')

@@ -29,9 +29,9 @@ export function historyPanel(container,api,refresh) {
         const records=[{name:'Магазин',metrics:r.totals},...r.people]
         result.innerHTML=`<p>${esc(r.store)} · ${stamp(r.updated_at)} МСК</p>
         ${a.value!==b.value?changeView(r,old):''}
-        <h3>Качество продаж за ${esc(r.date.split('-').reverse().join('.'))}</h3>
+        <h2>Качество продаж за ${esc(r.date.split('-').reverse().join('.'))}</h2>
         ${qualityView(r.quality)}
-        <div class="table-wrap"><table class="data-table"><thead><tr><th>Факт</th><th>Оборот</th><th>Аксессуары</th><th>Сервисы</th></tr></thead><tbody>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Сравнение продаж по загрузкам"><table class="data-table"><thead><tr><th>Факт</th><th>Оборот</th><th>Аксессуары</th><th>Сервисы</th></tr></thead><tbody>
         ${records.map((p,i)=>{
           const compare=i===0?old.totals:old.people.find(x=>x.name===p.name)?.metrics
           return `<tr><th>${esc(p.name)}</th>${['turnover','accessories','services'].map(k=>{

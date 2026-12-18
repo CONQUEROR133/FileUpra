@@ -44,8 +44,8 @@ function rateCell(value, amount, label) {
 }
 
 function table(id, label, columns, rows, cells, note = '') {
-  return `<section class="panel payroll-panel" aria-labelledby="${id}">
-    <header class="panel-head"><h3 id="${id}">${label}</h3></header>
+  return `<section class="panel payroll-panel">
+    <header class="panel-head"><h2 id="${id}">${label}</h2></header>
     ${note}
     <div class="table-wrap" tabindex="0" role="region" aria-labelledby="${id}">
       <table class="data-table payroll-table">
@@ -103,7 +103,7 @@ function employeeSummary(row) {
     ${Number.isFinite(row.monthPay)?'<p class="table-note">Будущие часы по графику умножены на тариф 1С без будущих доплат.</p>':''}
     <div class="salary-plans">${rateKeys.map((key, index) => {
       const actual = row.actual[key]
-      return `<article class="salary-plan"><header><h4>${rateHeaders[index]}</h4>
+      return `<article class="salary-plan"><header><h3>${rateHeaders[index]}</h3>
         <span class="plan-percent">План ${format(row.metrics?.[key]?.plan, currency)}</span></header>${planTrack(actual)}
         <p>Факт <strong>${format(row.metrics?.[key]?.fact, currency)}</strong></p><p>Прогноз <strong>${format(forecastAmount(row, key), currency)}</strong></p></article>`
     }).join('')}</div>`
@@ -113,7 +113,7 @@ export function renderPayroll(container, { api, dateLabel }) {
   container.innerHTML = `
     <header class="screen-head">
       <div class="screen-title">
-        <h2 class="section-heading" id="payroll-title">Расчёт выплат</h2>
+        <h1 class="section-heading" id="payroll-title">Расчёт выплат</h1>
         <p class="lede" data-payroll-source></p>
       </div>
       <div class="head-controls"><button class="button button-quiet" type="button" data-payroll-refresh>Обновить</button></div>
@@ -141,7 +141,7 @@ export function renderPayroll(container, { api, dateLabel }) {
       if (!rows.length) {
         status.textContent = ''
         output.innerHTML = `<section class="panel"><div class="empty-state"><div>
-          <h3>Расчёт появится после загрузки отчёта</h3>
+          <h2>Расчёт появится после загрузки отчёта</h2>
           <p>Вставьте полный отчёт с выполнением, прогнозом и выплатами за часы во вкладке <a href="#report">«План / факт»</a>.</p>
         </div></div></section>`
         return
@@ -159,7 +159,7 @@ export function renderPayroll(container, { api, dateLabel }) {
       selectedEmployeeKey = rows[selectedIndex].key ?? null
       output.innerHTML = `
         <section class="salary-overview" aria-labelledby="salary-summary-title">
-          <header><h3 id="salary-summary-title">Личный расчёт</h3>
+          <header><h2 id="salary-summary-title">Личный расчёт</h2>
             <label>Сотрудник <select data-payroll-person>${rows.map((row, index) =>
               `<option value="${index}" ${index === selectedIndex ? 'selected' : ''}>${escapeHtml(row.name)}</option>`).join('')}</select></label>
           </header>

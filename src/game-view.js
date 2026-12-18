@@ -12,7 +12,7 @@ const value=(n,unit)=>!valid(n)?'—':unit==='₽'?money(n):unit==='%'?pct(n):St
 const plus=n=>(n>0?'+':'')+money(n)
 const bar=(n,max)=>`<div class="gm-meter" aria-hidden="true"><i style="--fill:${valid(n)&&max>0?Math.max(0,Math.min(100,n*100/max)):0}%"></i></div>`
 const earned=p=>p.badges.filter(b=>b.earned)
-const awardIcons=(p)=>p.badges.map((b,i)=>`<button type="button" class="gm-badge" data-badge="${i}" aria-label="${b.title} · ${b.earned?'получено':'пока закрыто'}">
+const awardIcons=(p)=>p.badges.map((b,i)=>`<button type="button" class="gm-badge" data-badge="${i}">
   <canvas width="160" height="160" aria-hidden="true"></canvas>
   <span>${b.title}</span><small>${b.earned?'✓ Получено':'Закрыто'}</small></button>`).join('')
 
