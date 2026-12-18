@@ -1,3 +1,5 @@
+import { fields, receiptQuality } from './sales-analysis.js'
+
 export const targets = [
   { key: 'turnover', label: 'Оборот', level: '100%' },
   { key: 'accessories', label: 'Аксессуары', level: '100%' },
@@ -190,6 +192,52 @@ export function parseReport(text) {
   return { store, employees, totals, storeRates, storeForecast }
 }
 
+export function receiptDate(label) {
+  const match=/\b(\d{2})\.(\d{2})\.(\d{4})\b/u.exec(label)
+  return match && match[3]+'-'+match[2]+'-'+match[1]
+}
+
+const amountsByKey = get => Object.fromEntries(fields.map(k=>[k,get(k)]))
+const sameFacts = (metrics, sums) => fields.every(k=>Math.abs((metrics[k]?.fact??0)-sums[k])<.005)
+
+// Keep the uploaded payload intact. Some 1C exports close the store total at
+// midnight but already include today's receipts in every seller's figures.
+export function reconcileReport(report) {
+  const {date,employees,totals}=report
+  const quality=receiptQuality(report)
+  const original={...report,quality}
+  if (!validDate(date) || !Number.isFinite(totals?.turnover?.fact) ||
+      !(quality.state==='ready' || quality.mismatches?.includes('turnover'))) return original
+
+  const days=Array.from({length:Number(date.slice(-2))},()=>amountsByKey(()=>0))
+  const all=amountsByKey(()=>0)
+  for(const person of employees) {
+    const individual=amountsByKey(()=>0)
+    for(const {label,facts} of person.receipts??[]) {
+      if(fields.every(k=>facts[k]==null)) continue
+      const day=receiptDate(label)
+      if(!validDate(day) || day.slice(0,7)!==date.slice(0,7) || day>date) return original
+      const target=days[Number(day.slice(-2))-1]
+      for(const k of fields) {
+        const value=facts[k]??0
+        individual[k]+=value
+        target[k]+=value
+        all[k]+=value
+      }
+    }
+    if(!sameFacts(person.metrics,individual)) return original
+  }
+  if(quality.state==='ready') return {...original,salesDays:days}
+  const current=days.at(-1)
+  if(!current.turnover || !sameFacts(totals,amountsByKey(k=>all[k]-current[k])) ||
+      !fields.every(k=>totals[k])) return original
+  const adjusted={...report,totals:amountsByKey(k=>({...totals[k],fact:Math.round(all[k]*100)/100}))}
+  const verified=receiptQuality(adjusted)
+  if(verified.state!=='ready') return original
+  return {...adjusted,salesDays:days,quality:{...verified,reported:totals.turnover.fact,
+    daySales:current.turnover,turnover:adjusted.totals.turnover.fact}}
+}
+
 export function parseShift(value) {
   const text = cleanText(String(value ?? '')).toUpperCase()
   if (text === '' || text === 'О' || text === 'Б' || text === '!') return text
@@ -210,7 +258,7 @@ export function isWorkShift(value) {
   return shiftHours(value) > 0
 }
 
-// «Веса декабрь 2026.xlsx», Лист1!B1:B31. Индекс 0 соответствует 1 декабря.
+// «Новые правила весов.xlsx», 1220!C4:C34. Индекс 0 соответствует 1 декабря.
 const decemberWeights = [
   0.01939291415813341, 0.011162032763837624, 0.015338223047814032,
   0.019130679415122965, 0.029936627527963375, 0.024877425724853297,
@@ -314,7 +362,38 @@ export function tradingFraction(report,hasSales=false) {
   return Math.min(1, Math.max(0, seconds / (11 * 3600)))
 }
 
-export function progressSummary(report, date, schedule, fraction = report && tradingFraction(report)) {
+// 1220!B3 and N35:R36 use full daily targets through the last positive
+// turnover day. Intraday pace remains a separate, time-dependent measure.
+function workbookForecast(report, calendar) {
+  const {salesDays,totals}=report
+  const plan=totals.turnover.plan
+  if(!salesDays || !(plan>0)) return null
+  const end=salesDays.findLastIndex(d=>d.turnover>0)
+  if(end<0) return null
+  const rates=calendar?.month==='2026-12' && calendar.plan===plan && /архангельск/iu.test(report.store)
+    ? calendar.rates : null
+  const targets=rates ? monthlyTargets(plan,rates) : amountsByKey(k=>totals[k]?.plan)
+  const sums=amountsByKey(()=>0)
+  const actual=amountsByKey(()=>0)
+  const trend=[]
+  for(let i=0;i<salesDays.length;i++) {
+    const daily=decemberTargets(targets,actual,i)
+    for(const k of fields) {
+      if(i<=end) sums[k]+=daily[k]
+      actual[k]+=salesDays[i][k]
+    }
+    if(i<=end) trend.push({plan:sums.turnover,fact:actual.turnover})
+  }
+  const projections=amountsByKey(k=>{
+    const goal=targets[k], toDate=sums[k]
+    if(!(goal>0) || !(toDate>0)) return null
+    const rate=actual[k]/toDate
+    return {projected:goal*rate,rate:100*rate}
+  })
+  return {day:end+1,trend,projections}
+}
+
+export function progressSummary(report, date, schedule, fraction = report && tradingFraction(report), calendar) {
   if (!report?.totals) return null
   const { elapsed, length } = monthProgress(report.date)
   const weights = report.date.startsWith('2026-12-') ? decemberWeights : null
@@ -328,15 +407,41 @@ export function progressSummary(report, date, schedule, fraction = report && tra
     const hours = e.payroll?.worked ?? shifts?.reduce((sum,d) => sum + shiftHours(d),0)
     return { name:e.name, metrics:e.metrics, hours, shifts:shifts?.length, plannedHours:!Number.isFinite(e.payroll?.worked) }
   })
-  const projected = share > 0 && Number.isFinite(fact) ? fact / share : null
+  const workbook=weights ? workbookForecast(report,calendar) : null
+  const projected = workbook?.projections.turnover?.projected ??
+    (share > 0 && Number.isFinite(fact) ? fact / share : null)
   const projectedRate = projected !== null && plan > 0 ? projected / plan * 100 : null
-  return { plan, fact, people, share, length, weights, fraction, projected, projectedRate,
+  return { plan, fact, people, share, length, weights, fraction, projected, projectedRate, workbook,
     forecast: report.storeForecast?.turnover,
     weighted: weights ? projectedRate : null,
     stale: Date.parse(date) - Date.parse(report.date) > 86400000 }
 }
 
-// «Магаз вес», 1220!D4:H34. Only sales through the preceding day reduce the plan.
+// 1220!D4:H34. The last day absorbs the entire remaining balance.
+function decemberShare(index) {
+  return decemberWeights[index] / decemberWeights.slice(index).reduce((a,b)=>a+b,0)
+}
+
+function decemberTargets(targets,actual,index) {
+  const share=decemberShare(index)
+  const values=amountsByKey(k=>Number.isFinite(targets[k]) && Number.isFinite(actual[k])
+    ? (targets[k]-actual[k])*share : null)
+  // 1220!E4 deliberately differs from E5:E34.
+  if(index===0 && [values.turnover,values.serviceWork,values.accessories].every(Number.isFinite))
+    values.base=values.turnover-values.serviceWork-values.accessories
+  if([values.serviceWork,values.insurance].every(Number.isFinite))
+    values.services=values.serviceWork+values.insurance
+  return values
+}
+
+function monthlyTargets(plan,rates) {
+  const accessories=plan*rates.accessories
+  const serviceWork=plan*rates.serviceWork
+  const insurance=plan*rates.insurance
+  return {turnover:plan,base:plan-serviceWork-accessories-insurance,
+    accessories,serviceWork,insurance,services:serviceWork+insurance}
+}
+
 export function dailyPlan(config, date, previous, schedule, employees) {
   if (!config || config.month !== '2026-12' || !date.startsWith('2026-12-')) return null
   const day = Number(date.slice(-2))
@@ -344,19 +449,12 @@ export function dailyPlan(config, date, previous, schedule, employees) {
   const { plan, rates, days } = config
   const closed = Math.min(days.length, day - 1)
   const useReport = previous?.date?.startsWith('2026-12-') && previous.date < date &&
-    Number(previous.date.slice(-2)) > closed && previous.totals?.turnover?.plan === plan
-  const fact = key => useReport ? previous.totals[key]?.fact
-    : days.slice(0, closed).reduce((sum, item) => sum + item[key], 0)
-  const goal = (key, target) => Number.isFinite(fact(key)) ? (target - fact(key)) * weight : null
-  const turnover = goal('turnover', plan)
-  const accessories = goal('accessories', plan * rates.accessories)
-  const serviceWork = goal('serviceWork', plan * rates.serviceWork)
-  const insurance = goal('insurance', plan * rates.insurance)
-  // The workbook uses a separate first-day formula for the main product.
-  const base = day === 1 ? turnover - serviceWork - accessories
-    : goal('base', plan * (1 - rates.accessories - rates.serviceWork - rates.insurance))
-  const services = [serviceWork, insurance].every(Number.isFinite) ? serviceWork + insurance
-    : useReport ? goal('services', plan * (rates.serviceWork + rates.insurance)) : null
+    previous.totals?.turnover?.plan === plan &&
+    (Number(previous.date.slice(-2)) > closed || (previous.salesDays && Number(previous.date.slice(-2)) === closed))
+  const actual = amountsByKey(key => useReport ? previous.totals[key]?.fact
+    : days.slice(0,closed).reduce((sum,item)=>sum+item[key],0))
+  const values=decemberTargets(monthlyTargets(plan,rates),actual,day-1)
+  const {turnover}=values
   const byKey = new Map((schedule?.rows ?? []).map(row=>[row.key,row.days]))
   const team = employees.filter(e=>!e.manager).map(e=>{
     const shifts = byKey.get(e.key)
@@ -366,7 +464,7 @@ export function dailyPlan(config, date, previous, schedule, employees) {
   const totalHours = team.reduce((sum,e)=>sum+(e.hours??0),0)
   const hourly = totalHours > 0 && Number.isFinite(turnover) ? turnover / totalHours : null
   for (const e of team) e.target = e.hours > 0 && hourly !== null ? hourly * e.hours : null
-  return { weight, totalHours, hourly, team, values:{turnover,base,accessories,serviceWork,insurance,services},
+  return { weight, share:decemberShare(day-1), totalHours, hourly, team, values,
     usedDays: useReport ? Number(previous.date.slice(-2)) : closed,
-    source: useReport ? '1С' : 'Магаз вес', fact:fact('turnover') }
+    source: useReport ? '1С' : 'Магаз вес', fact:actual.turnover }
 }

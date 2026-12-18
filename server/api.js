@@ -1,13 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { dailyPlan, progressSummary, tradingFraction } from '../src/model.js'
+import { dailyPlan, progressSummary, tradingFraction, reconcileReport } from '../src/model.js'
 import { accessManager } from './access.js'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
 import { bonusRisk } from '../src/growth.js'
 import { calculatePayroll } from '../src/payroll.js'
-import { receiptQuality } from '../src/sales-analysis.js'
 import { gameSeason } from './game.js'
 import { receiptOpening, shiftSnapshot } from '../src/pulse.js'
 
@@ -85,7 +84,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
   }
 
   function readReport(row) {
-    return row ? { ...JSON.parse(row.payload), date: row.date, updatedAt: row.updated_at, revision: row.revision } : null
+    return row ? reconcileReport({ ...JSON.parse(row.payload), date: row.date, updatedAt: row.updated_at, revision: row.revision }) : null
   }
 
   function getReport(month, date) {
@@ -95,7 +94,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
   function storeReading(r) {
     if (!r) return null
     return { date:r.date, updatedAt:r.updatedAt, store:r.store, totals:r.totals,
-      projectedRate:progressSummary(r,r.date)?.projectedRate ?? null }
+      projectedRate:progressSummary(r,r.date,null,undefined,calendar)?.projectedRate ?? null }
   }
 
   function goalInputs(report, date) {
@@ -242,7 +241,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         return respond(response,{list:list.map(row=>{
           const r=readReport(row)
           return {...storeReading(r),revision:r.revision,updated_at:r.updatedAt,
-            quality:receiptQuality(r),people:r.employees.filter(p=>!p.manager).map(p=>({name:p.name,metrics:p.metrics}))}
+            quality:r.quality,people:r.employees.filter(p=>!p.manager).map(p=>({name:p.name,metrics:p.metrics}))}
         })})
       }
       if (action === 'POST /api/restore') {
@@ -261,9 +260,9 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const { schedule, goals, daily, pulse } = shiftData(report,date)
         const prior = report?.store && readReport(findPrior.get(month+'-01',report.date,
           report.date,report.revision,report.updatedAt,report.store))
-        const quality = report ? receiptQuality(report) : null
+        const quality = report?.quality ?? null
         const priorQuality = report && prior && prior.date===report.date && quality?.state!=='ready'
-          ? receiptQuality(prior) : null
+          ? prior.quality : null
         respond(response, {
           date,
           reportDate: report?.date ?? null,
@@ -274,10 +273,10 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
           previous: storeReading(prior),
           quality,
           previousQuality: priorQuality?.state==='ready' ? priorQuality : null,
-          summary: progressSummary(report,date,schedule,pulse.fraction),
-          trend: db.prepare(`SELECT date,json_extract(payload,'$.totals.turnover.fact') AS fact
+          summary: progressSummary(report,date,schedule,pulse.fraction,calendar),
+          trend: db.prepare(`SELECT *
             FROM report WHERE date BETWEEN ? AND ? AND json_extract(payload,'$.store') = ?
-            ORDER BY date`).all(month+'-01',date,report?.store ?? ''),
+            ORDER BY date`).all(month+'-01',date,report?.store ?? '').map(row=>({date:row.date,fact:readReport(row).totals?.turnover?.fact})),
         })
       } else if (action === 'GET /api/payroll') {
         const date = today()

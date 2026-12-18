@@ -13,6 +13,8 @@ export function series({summary:s,reportDate,trend}) {
   return Array.from({length:s.length},(_,i)=>{
     share += s.weights?.[i] ?? 1/s.length
     const key = reportDate.slice(0,8) + String(i+1).padStart(2,'0')
+    const point=s.workbook?.trend[i]
+    if(point) return { day:i+1,date:key,...point }
     const asOf = key === reportDate && Number.isFinite(s.fraction) ? s.share : share
     return { day:i+1, date:key, plan:s.plan>0 ? asOf*s.plan : null, fact:values.get(key) }
   })
@@ -55,9 +57,9 @@ export function overview(result) {
   const month = new Date(reportDate).toLocaleDateString('ru-RU',{month:'long',timeZone:'UTC'})
   const done = s.plan>0 && Number.isFinite(s.fact) ? s.fact/s.plan*100 : null
   const left = done!==null ? s.plan-s.fact : null
-  const toDate = rows.slice(0,day(reportDate))
+  const toDate = rows.slice(0,s.workbook?.day ?? day(reportDate))
   const byDate = toDate.at(-1)
-  const cutoff = s.fraction===0
+  const cutoff = s.workbook ? 'по '+date(byDate.date)+' · полный план дня' : s.fraction===0
     ? (day(reportDate)>1?'По '+date(rows[day(reportDate)-2].date)+' включительно':'Начало месяца')
     : date(reportDate)+(s.fraction<1 && result.updatedAt?' · '+new Date(result.updatedAt).toLocaleTimeString('ru-RU',
       {timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})+' МСК':'')
@@ -66,7 +68,8 @@ export function overview(result) {
       <h2>План на ${month}</h2>
       <p class="completion"><strong>${pct(done)}</strong> ${done===null?'нет расчёта':'выполнено'}</p>
       ${done!==null?`<div class="meter" aria-hidden="true"><div style="width:${Math.max(0,Math.min(done,100))}%"></div></div>`:''}
-      <dl class="pair">${stat('Факт 1С',money(s.fact))}${stat('План месяца',money(s.plan))}</dl>
+      <dl class="pair">${stat(result.quality?.daySales!=null?'Факт с чеками':'Факт 1С',money(s.fact))}${stat('План месяца',money(s.plan))}</dl>
+      ${s.weights && Number.isFinite(s.projected)?`<p class="hint">${s.workbook?'Прогноз по дневным планам':'Оценка по весам без сверки по дням'} · ${money(s.projected)} (${pct(s.projectedRate)})</p>`:''}
       ${left===null?'<p class="hint">Проверьте план и факт в строке «Итого».</p>':
         `<p class="hint">${left>0?'Осталось до плана':left<0?'Сверх плана':'План выполнен'} ${left?money(Math.abs(left)):''}</p>`}
     </div>

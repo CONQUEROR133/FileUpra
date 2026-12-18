@@ -1,4 +1,4 @@
-import { employeeKey, tradingFraction, validDate } from './model.js'
+import { employeeKey, tradingFraction, validDate, receiptDate } from './model.js'
 
 const keys=['turnover','accessories','services']
 const byKey=fn=>Object.fromEntries(keys.map(k=>[k,fn(k)]))
@@ -24,11 +24,10 @@ export function receiptOpening(report) {
     return [k,{...v,fact:matches?sum(old):null}]
   }))
   for(const person of employees){
-    const lines=person.receipts??[], old=[]
+    const lines=(person.receipts??[]).filter(l=>Object.values(l.facts).some(v=>v!=null)), old=[]
     for(const line of lines){
-      const parts=/\b(\d{2})\.(\d{2})\.(\d{4})\b/u.exec(line.label)
-      if(!parts||!Number.isFinite(line.facts?.turnover))return null
-      const day=parts[3]+'-'+parts[2]+'-'+parts[1]
+      const day=receiptDate(line.label)
+      if(!Number.isFinite(line.facts?.turnover))return null
       if(!validDate(day)||day.slice(0,7)!==date.slice(0,7)||day>date)return null
       if(day<date)old.push(line)
     }

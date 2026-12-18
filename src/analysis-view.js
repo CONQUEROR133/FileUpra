@@ -27,7 +27,13 @@ function riskView(totals,summary) {
   const count=rows.filter(x=>x.state==='behind').length
   const label=count?'Ниже темпа · '+count:rows.some(x=>x.state==='missing')?'Не все данные':'Без отставания'
   return `<details data-fold="pace"><summary>Темп до конца месяца <span class="sa-tag ${count?'sa-down':''}">${label}</span></summary>
-    <div class="fold-content"><p class="sa-note">Отклонение от плана на момент отчёта. Учтено ${pct(summary.share*100)} ${summary.weights?'веса месяца':'месяца'}.</p>
+    <div class="fold-content">
+    ${summary.workbook?`<p class="sa-note">Прогноз по дневным планам. Учтены дни по ${summary.workbook.day} декабря включительно</p>
+    <dl class="sa-strip">${Object.entries({...salesKeys,base:'Основной товар',serviceWork:'Услуги',insurance:'Страховки'}).map(([k,label])=>{
+      const value=summary.workbook.projections[k]
+      return facts(label,money(value?.projected),pct(value?.rate))
+    }).join('')}</dl>`:''}
+    <p class="sa-note">Отклонение от плана на момент отчёта. Учтено ${pct(summary.share*100)} ${summary.weights?'веса месяца':'месяца'}.</p>
     <dl class="sa-strip">${rows.map(x=>{
       if(x.state==='missing')return facts(x.label,'—','Нет данных для расчёта')
       let detail=x.state==='met'?'План месяца выполнен':'Осталось '+money(x.left)
@@ -36,6 +42,11 @@ function riskView(totals,summary) {
       return facts(x.label,signed(x.gap,'₽'),detail)
     }).join('')}</dl>
     ${rows.some(x=>x.uplift!==null)?'<p class="sa-note">Ускорение рассчитано относительно среднего темпа с начала месяца с учётом оставшейся доли плана.</p>':''}</div></details>`
+}
+
+export function receiptStatus(q) {
+  if(!q || q.state==='missing') return 'без чеков'
+  return 'с чеками · '+(q.state==='ready'?'сверено':q.reason==='total'?'нет итога':'проверить')
 }
 
 export function qualityView(q) {
@@ -52,10 +63,17 @@ export function qualityView(q) {
   }
   if (q.state!=='ready') return `<p class="sa-note">${q.state==='missing'
     ?'Нет строк чеков. Вставьте развёрнутый отчёт 1С с чеками и итогом магазина.'
+    :q.reason==='total'?'Строк чеков · '+q.lines+'. Для сверки нужна строка «Итого» с оборотом магазина.'
+    :q.reason==='empty'?'Все строки чеков пустые. Проверьте суммы в выгрузке.'
     :'Чеки не сходятся с итогами или не хватает данных. Проверьте полноту выгрузки.'}</p>`
   const row=(name,n)=>`<div class="sa-line"><dt>${name}</dt><dd>${n} из ${q.core}</dd>
     <dd><span aria-hidden="true" class="sa-track"><i style="width:${n/q.core*100}%"></i></span>${pct(n/q.core*100)}</dd></div>`
   return `<div class="sa-quality">
+    ${q.daySales!=null?`<p class="sa-note">В «Итого» 1С учтены продажи до начала отчётного дня. Чеки сверены по каждому сотруднику.</p>
+    <dl class="sa-strip">${facts('Итого в 1С',money(q.reported),'До начала смены')}
+    ${facts('Чеки за день',money(q.daySales),'Учтены один раз')}
+    ${facts('Факт для плана',money(q.turnover),'С учётом смены')}</dl>`:''}
+    ${q.empty?`<p class="sa-note">Пропущено строк без сумм · ${q.empty}.</p>`:''}
     <dl class="sa-strip">${facts('Средний чек',q.sales?number(q.average)+' ₽':'—','По всем покупкам')}
     ${facts('Чеки продаж',q.sales,'Все покупки')}${facts('С основным товаром',q.core,'База для расчёта долей')}</dl>
     ${q.core?`<dl class="sa-basket">${row('С аксессуарами',q.accessories)}${row('С сервисами',q.services)}
@@ -78,6 +96,6 @@ export function storeAnalysis(data) {
       <div class="fold-content">${qualityView(data.quality)}
       ${data.previousQuality && data.previous?`<h3 class="sa-previous">Сверенные чеки из предыдущей загрузки</h3>
         <p class="sa-note">${stamp(data.previous.updatedAt)} МСК · данные на момент той загрузки</p>
-        ${qualityView(data.previousQuality)}`:data.quality?.state==='ready'?'':'<p class="sa-note">В <a href="#report" data-open-history>истории отчётов</a> выберите версию с пометкой «с чеками».</p>'}
+        ${qualityView(data.previousQuality)}`:data.quality?.state==='ready'?'':'<p class="sa-note">В <a href="#report" data-open-history>истории отчётов</a> ищите пометку «с чеками · сверено».</p>'}
       </div></details>`
 }

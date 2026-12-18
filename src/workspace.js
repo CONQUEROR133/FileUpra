@@ -2,13 +2,12 @@ import { renderGame } from './game-view.js'
 import { renderGoals } from './dashboard.js'
 import './dashboard.css'
 import './analysis.css'
-import { receiptQuality } from './sales-analysis.js'
-import { qualityView } from './analysis-view.js'
+import { qualityView, receiptStatus } from './analysis-view.js'
 import './growth.css'
 import './game.css'
 import { renderGrowth } from './growth-view.js'
 import { historyPanel } from './tools.js'
-import { parseReport, targets, today } from './model.js'
+import { parseReport, reconcileReport, targets, today } from './model.js'
 import { renderPayroll } from './payroll-view.js'
 import { renderSchedule } from './schedule.js'
 import { escapeHtml } from './view-utils.js'
@@ -114,11 +113,11 @@ function renderReport(container,api) {
       preview.innerHTML = emptyState('Ожидаем показатели', 'После вставки здесь будут план и факт по каждому продавцу.')
     } else {
       try {
-        const report = parseReport(input.value)
+        const report = reconcileReport({...parseReport(input.value),date:dateInput.value})
         const employees = report.employees.filter(employee => !employee.manager)
         const categories = reportCategories.filter(({ key }) => key in employees[0].metrics)
-        count.textContent = [report.store, `Продавцов: ${employees.length}`].filter(Boolean).join(' · ')
-        const rows = report.totals ? [...employees, { name: 'Итого', metrics: report.totals }] : employees
+        count.textContent = [report.store, `Продавцов: ${employees.length}`,receiptStatus(report.quality)].filter(Boolean).join(' · ')
+        const rows = report.totals ? [...employees, { name: report.quality.daySales!=null?'Итого с продажами дня':'Итого', metrics: report.totals }] : employees
         preview.innerHTML = `<div class="table-wrap" tabindex="0" role="region" aria-label="Предпросмотр отчёта 1С"><table class="data-table report-table">
           <thead><tr><th scope="col">Сотрудник</th>${categories.map(metric => `<th scope="col">${metric.label}</th>`).join('')}</tr></thead>
           <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${categories.map(({ key }) => {
@@ -131,7 +130,7 @@ function renderReport(container,api) {
             const fact = Number.isFinite(values.fact) ? detailCurrency.format(values.fact) : '—'
             return `<td><span class="fact-plan"><span>План ${plan}</span><strong>Факт ${fact}</strong>${track}</span></td>`
           }).join('')}</tr>`).join('')}</tbody>
-          </table></div><h3>Качество продаж</h3>${qualityView(receiptQuality(report))}${receiptDetails(report.employees, categories)}`
+          </table></div><h3>Качество продаж</h3>${qualityView(report.quality)}${receiptDetails(report.employees, categories)}`
         if (!report.totals) panelMessage(feedback, 'Добавьте строку «Итого», если нужны цели для всего магазина.')
         valid = true
       } catch (error) {
@@ -151,7 +150,7 @@ function renderReport(container,api) {
     dateInput.disabled = true
     panelMessage(feedback, 'Сохраняем показатели…')
     try {
-      const parsed=parseReport(submitted.text)
+      const parsed=reconcileReport({...parseReport(submitted.text),date:submitted.date})
       if(parsed.totals){
         const {list}=await api('/history?month='+submitted.date.slice(0,7))
         const before=list.find(r=>r.date<=submitted.date && r.store===parsed.store && r.totals)
@@ -164,7 +163,7 @@ function renderReport(container,api) {
       const result = await api('/report', { method: 'PUT', data: submitted })
       reloadHistory()
       version = result
-      versionLabel.textContent = `Сохранена версия ${result.revision}.`
+      versionLabel.textContent = `Сохранена версия ${result.revision} · ${receiptStatus(parsed.quality)}.`
       panelMessage(feedback, `Показатели за ${dateLabel(result.date)} сохранены. Цели доступны в разделе «Цели».`, 'success')
     } catch (error) {
       panelMessage(feedback, error.message, 'error')
@@ -182,7 +181,7 @@ function renderReport(container,api) {
   }
 
   input.addEventListener('input', previewReport)
-  dateInput.addEventListener('input', loadVersion)
+  dateInput.addEventListener('input', () => { void loadVersion(); previewReport() })
   reload.addEventListener('click', loadVersion)
   form.addEventListener('submit', event => { event.preventDefault(); void submitReport() })
   previewReport()

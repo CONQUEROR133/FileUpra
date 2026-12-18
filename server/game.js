@@ -20,6 +20,7 @@ function baskets(p) {
   if(!p?.receipts?.length || !finite(p.metrics.turnover?.fact)) return null
   const rows=new Map()
   for(const {label,facts:f} of p.receipts) {
+    if(receiptFields.every(k=>f[k]==null)) continue
     if(!finite(f.turnover) || !same(f.turnover,(f.base??0)+(f.accessories??0)+(f.services??0)) ||
         !same(f.services??0,(f.serviceWork??0)+(f.insurance??0))) return null
     const id=label.trim().replace(/\s+/gu,' ').toLowerCase()

@@ -99,7 +99,7 @@ test('Повторная вставка меняет факт, прогноз и
   const morning=await save(0,20000)
   expect(morning.pulse.state).toBe('opening')
   expect(morning.daily.usedDays).toBe(11)
-  expect(morning.daily.values.turnover).toBeCloseTo(80000*morning.daily.weight)
+  expect(morning.daily.values.turnover).toBeCloseTo(80000*0.041060813506289595/(1-0.2119685139106823))
   expect(morning.daily.team[0].target).toBeCloseTo(morning.daily.values.turnover)
   vi.setSystemTime(new Date(date+'T07:30:00Z'))
   const sale=await save(1,20500)

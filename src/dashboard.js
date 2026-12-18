@@ -26,7 +26,7 @@ function shiftDetails(r,daily,values) {
     ? `В смене ${active.length} · сумма целей ${money(sum)} · разница с целью магазина ${money(sum-goal)}. ${goal>0?'Покрытие цели '+pct(sum/goal*100)+'.':''}`
     : 'Для проверки покрытия цели нужны график и личные планы.'
   const method = daily
-    ? `Вес дня ${share.format(daily.weight)} × остаток плана. Учтён оборот ${money(daily.fact)}. Всего часов продавцов — ${daily.totalHours}. Управляющий в распределение не входит. Смена 10М — 10 часов.`
+    ? `Вес дня ${share.format(daily.weight)}. Доля остатка плана ${share.format(daily.share ?? daily.weight)}. Учтён оборот ${money(daily.fact)}. Всего часов продавцов — ${daily.totalHours}. Управляющий в распределение не входит. Смена 10М — 10 часов.`
     : `${r.dayWeight?`Вес дня ${share.format(r.dayWeight)}. Доля оставшегося плана ${share.format(r.dayWeight/r.remainingWeight)}. `:''}Для каждого продавца учтены оставшиеся смены.`
   return `<dl class="pair">${daily ?
     stat('Основа',target(values.base))+stat('Услуги',target(values.serviceWork))+stat('Страховки',target(values.insurance))

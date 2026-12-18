@@ -271,6 +271,33 @@ try {
   await page.locator('#schedule h1').waitFor({ timeout: 5000 })
   assert.equal(await page.locator('[data-page=schedule]').isVisible(), true)
   await context.setOffline(false)
+  await page.locator('[data-page=report]').click()
+  const history=page.locator('#report .extra')
+  await history.locator('summary').click()
+  const lists=history.locator('select')
+  await lists.first().waitFor()
+  const saveDetail=async total=>{
+    const row=[...sum]
+    row[6]=total
+    await page.locator('textarea[name=report]').fill([detail,sale,row].map(c=>c.join('\t')).join('\n'))
+    const saved=page.waitForResponse(r=>r.url().endsWith('/api/report') && r.request().method()==='PUT')
+    if(total==='1000') page.once('dialog',d=>d.accept())
+    await page.locator('[data-report] button[type=submit]').click()
+    assert.equal((await saved).status(),200)
+  }
+  await saveDetail('1000')
+  await history.getByText(/версия 2 · с чеками · сверено/).first().waitFor({state:'attached'})
+  await saveDetail('1010')
+  await history.getByText(/версия 3 · с чеками · проверить/).first().waitFor({state:'attached'})
+  for(const list of await lists.all()){
+    const labels=await list.locator('option').allTextContents()
+    assert.match(labels[0],/с чеками · проверить/)
+    assert.match(labels[1],/с чеками · сверено/)
+    assert.match(labels[2],/без чеков/)
+  }
+  await lists.first().selectOption('1')
+  await history.locator('.sa-quality').waitFor()
+  await checkWidth()
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()
   await page.locator('#login').waitFor()
   await page.reload()

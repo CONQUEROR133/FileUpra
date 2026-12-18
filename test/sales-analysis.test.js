@@ -17,7 +17,7 @@ const report={
 test('reconciles all allocations, groups split baskets and separates returns',()=>{
   const q=receiptQuality(report)
   expect(q).toEqual({state:'ready',sales:3,average:380/3,core:2,accessories:1,services:1,
-    insurance:1,both:1,bare:1,excluded:1,merged:1})
+    insurance:1,both:1,bare:1,excluded:1,merged:1,lines:5,empty:0})
   expect(qualityView(q)).toContain('50%')
   expect(JSON.stringify(q)).not.toContain('ККМ')
 })

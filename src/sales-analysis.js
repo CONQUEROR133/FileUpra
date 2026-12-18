@@ -3,7 +3,7 @@ const finite = value => Number.isFinite(value)
 /** @typedef {Record<string, {plan?: number|null, fact?: number|null}|undefined>} Totals */
 /** @typedef {{date: string, store?: string, totals?: Totals|null, projectedRate?: number|null}} Reading */
 export const salesKeys = { turnover:'Оборот', accessories:'Аксессуары', services:'Сервисы' }
-const fields = [...Object.keys(salesKeys),'base','serviceWork','insurance']
+export const fields = [...Object.keys(salesKeys),'base','serviceWork','insurance']
 /** @param {number} a @param {number} b */
 const sameAmount = (a,b) => Math.abs(a-b) < .005
 
@@ -14,11 +14,15 @@ export function receiptQuality(report) {
   /** @type {Map<string, Record<string, number> & {mixed: boolean}>} */
   const receipts = new Map()
   const sums = Object.fromEntries(fields.map(k=>[k,0]))
-  const incomplete = {state:'incomplete'}
+  const count=report.employees.reduce((n,p)=>n+(p.receipts?.length??0),0)
+  const incomplete = {state:'incomplete',lines:count}
   let lines=0
   for (const person of report.employees) {
     for (const {label,facts} of person.receipts ?? []) {
-      if (!label?.trim() || !finite(facts?.turnover)) return incomplete
+      if (!label?.trim() || !facts) return incomplete
+      // 1C may include a document with no monetary allocation at all.
+      if (fields.every(k=>facts[k]==null)) continue
+      if (!finite(facts.turnover)) return incomplete
       const id=label.trim().replace(/\s+/gu,' ').toLowerCase()
       const sale=receipts.get(id) ?? Object.assign(Object.fromEntries(fields.map(k=>[k,0])), {mixed:false})
       for (const k of fields) {
@@ -32,14 +36,14 @@ export function receiptQuality(report) {
       lines++
     }
   }
-  if (!lines) return {state:'missing'}
+  if (!lines) return count ? {...incomplete,reason:'empty'} : {state:'missing'}
   // A blank in a 1C receipt is safe to count as zero only after reconciliation.
   const totals=report.totals
   const reported=totals?.turnover?.fact
-  if (!totals || !finite(reported)) return incomplete
+  if (!totals || !finite(reported)) return {...incomplete,reason:'total'}
   const mismatches=fields.filter(k=>!sameAmount(sums[k],totals[k]?.fact ?? 0))
   if (mismatches.length) return {
-    ...incomplete, mismatches, lines, turnover:sums.turnover, reported,
+    ...incomplete, mismatches, turnover:sums.turnover, reported,
   }
   let sales=0, revenue=0, excluded=0, core=0, accessories=0, services=0, insurance=0, both=0, bare=0
   for (const row of receipts.values()) {
@@ -57,7 +61,7 @@ export function receiptQuality(report) {
     if (!row.accessories && !row.services) bare++
   }
   return {state:'ready',sales,average:sales?revenue/sales:null,core,accessories,services,
-    insurance,both,bare,excluded,merged:lines-receipts.size}
+    insurance,both,bare,excluded,merged:lines-receipts.size,lines:count,empty:count-lines}
 }
 
 /** @param {unknown} a @param {unknown} b */

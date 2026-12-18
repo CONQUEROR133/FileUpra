@@ -1,5 +1,5 @@
 import { escapeHtml as esc } from './view-utils.js'
-import { changeView, qualityView } from './analysis-view.js'
+import { changeView, qualityView, receiptStatus } from './analysis-view.js'
 import { today } from './model.js'
 
 const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽':'—'
@@ -19,7 +19,7 @@ export function historyPanel(container,api,refresh) {
       const {list:rows}=await api('/history?month='+month.value)
       if(n!==id)return
       if(!rows.length){list.textContent='За этот месяц отчётов нет.';return}
-      const opts=rows.map((r,i)=>`<option value="${i}">${r.date.split('-').reverse().join('.')} · версия ${r.revision}${r.quality?.state==='ready'?' · с чеками':''}</option>`).join('')
+      const opts=rows.map((r,i)=>`<option value="${i}">${r.date.split('-').reverse().join('.')} · версия ${r.revision} · ${receiptStatus(r.quality)}</option>`).join('')
       list.innerHTML=`<div class="numbers"><label>Показать<select>${opts}</select></label><label>Сравнить с<select>${opts}</select></label></div><div data-result></div>`
       const [a,b]=list.querySelectorAll('select')
       b.selectedIndex=Math.max(0,rows.findIndex((r,i)=>i>0 && r.store===rows[0].store))
