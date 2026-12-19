@@ -1,20 +1,5 @@
 .gr-impact{margin:12px 0;padding:12px 14px;border-radius:12px;background:linear-gradient(115deg,color-mix(in srgb,var(--focus) 10%,var(--paper)),var(--quiet));font-size:.9rem;line-height:1.55;font-variant-numeric:tabular-nums}
 .gr-impact b{color:var(--focus)}
-/* Five destinations share the same header on all screens. */
-@media(max-width: 860px) {
-  .dashboard-header { flex-wrap:wrap; gap:0; padding-top:4px; }
-  .dashboard-header .wordmark { margin-right:auto }
-  .dashboard-header .rail-nav {
-    display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); order:1;
-    width:100%; gap:0; border-top:1px solid var(--hairline);
-  }
-  .dashboard-header .rail-link {
-    line-height:1.15; min-height:48px; min-width:0; white-space:normal;
-    text-align:center; font-size:clamp(.75rem,2.95vw,.875rem); padding:4px 1px;
-  }
-  .dashboard-header .rail-label { white-space:normal }
-}
-
 #growth {
   --bad:#b32633; --ok:#106343;
   font-variant-numeric:tabular-nums; overflow-wrap:anywhere; min-width:0;

@@ -1,9 +1,8 @@
 import { escapeHtml as esc } from './view-utils.js'
-import { message, person } from './insights.js'
-import { money, date, pct, stat, overview } from './overview.js'
+import { person } from './insights.js'
+import { money, date, pct, stat, overview, bindChart } from './overview.js'
 import { setupBriefing } from './briefing.js'
 import { storeAnalysis } from './analysis-view.js'
-import { drawPulse } from './pulse-view.js'
 
 const exact = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'})
 const share = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:4})
@@ -70,34 +69,22 @@ function teamTable(result,daily,onlyActive) {
 export function renderGoals(root,api,loggedIn) {
   root.innerHTML=`
     <header class="overview-head">
-      <div><h1 id="goals-title">Продажи и план</h1>
-        <div class="context"><span data-store></span><span data-updated></span>
-          <button type="button" class="icon-action" data-refresh title="Обновить данные" aria-label="Обновить данные">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5M4 19v-5h5m11-4a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2"/></svg>
-          </button>
-        </div>
-      </div>
-      <div class="sa-actions" hidden>
-      <button type="button" class="button button-quiet" data-open-brief aria-haspopup="dialog">Планёрка</button>
-      <button class="button button-primary" data-copy hidden title="Скопировать цели магазина и смены для Telegram">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/></svg>
-        <span>Скопировать цели</span>
-      </button>
-      </div>
+      <h1 id="goals-title">Продажи и план</h1>
+      <button type="button" class="button button-primary" data-open-brief aria-haspopup="dialog" hidden>Планёрка</button>
+      <div class="context"><span data-store></span><span data-updated></span></div>
     </header>
     <dialog class="sheet sa-brief" data-briefing aria-labelledby="brief-title">
       <div class="row-title"><h2 id="brief-title">Планёрка</h2>
         <form method="dialog"><button class="button button-quiet">Закрыть</button></form></div>
       <select aria-label="Текст для команды"><option value="morning">Цели на день</option>
+        <option value="short">Только цели магазина и смены</option>
         <option value="now">Итог смены на момент отчёта</option></select>
       <p data-wait>Для промежуточного итога нужны утренний и дневной отчёты за сегодня.</p>
       <textarea readonly aria-label="Сообщение для команды" rows="12"></textarea>
       <div class="row-title"><button class="button button-primary" data-copy-brief>Скопировать текст</button>
         <span role="status"></span></div>
     </dialog>
-    <p class="visually-hidden" data-copied role="status"></p>
     <p data-status role="status"></p>
-    <div data-pulse></div>
     <section class="surface" data-summary aria-label="Выполнение плана за месяц" hidden></section>
     <section class="surface" data-day aria-labelledby="shift-heading" hidden>
       <div class="row-title"><h2 id="shift-heading"></h2>
@@ -119,8 +106,9 @@ export function renderGoals(root,api,loggedIn) {
     <dialog class="sheet" data-person-dialog aria-label="Показатели сотрудника"></dialog>`
   const get = selector=>root.querySelector(selector)
   const filter=get('[data-on-shift]'), method=get('[data-method]'), info=get('[data-status]')
-  const copy=get('[data-copy]'), team=get('[data-team]'), summary=get('[data-summary]')
-  let data, timer, requestId=0, refreshing=false
+  const team=get('[data-team]'), summary=get('[data-summary]')
+  let data, requestId=0, refreshing=false
+  bindChart(summary)
   const plan=()=>method.value==='hours' ? data.daily : null
 
   const updateBriefing=setupBriefing(root,()=>data,plan)
@@ -131,7 +119,6 @@ export function renderGoals(root,api,loggedIn) {
   }
   function drawShift() {
     const daily=plan()
-    drawPulse(get('[data-pulse]'),data.pulse,!!daily)
     const values=daily?.values??data.store?.values
     if(values){
       get('#shift-heading').textContent='Цели на '+date(data.date,'long')
@@ -148,15 +135,16 @@ export function renderGoals(root,api,loggedIn) {
   }
   function draw() {
     get('[data-store]').textContent=data.storeName||'Магазин'
-    get('[data-updated]').textContent=data.updatedAt?'Отчёт обновлён '+new Date(data.updatedAt).toLocaleString('ru-RU',
+    get('[data-updated]').textContent=data.updatedAt?'Обновлено '+new Date(data.updatedAt).toLocaleString('ru-RU',
       {timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' МСК':''
-    get('.sa-actions').hidden=copy.hidden=get('[data-day]').hidden=!data.store
+    get('[data-open-brief]').hidden=get('[data-day]').hidden=!data.store
     method.hidden=!data.daily
     if (!data.daily) method.value='hours'
     summary.hidden=!data.summary
     const open=new Set([...summary.querySelectorAll('details[open]')].map(d=>d.dataset.fold))
     const focused=summary.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.fold
-    summary.innerHTML=data.summary?overview(data)+storeAnalysis(data):''
+    const analysis=data.summary && storeAnalysis(data)
+    summary.innerHTML=data.summary ? overview(data)+(analysis?`<div class="month-analysis">${analysis}</div>`:'') : ''
     for (const fold of summary.querySelectorAll('details')) {
       fold.open=open.has(fold.dataset.fold)
       if (focused===fold.dataset.fold) fold.querySelector('summary').focus({preventScroll:true})
@@ -177,7 +165,7 @@ export function renderGoals(root,api,loggedIn) {
     const id=++requestId
     refreshing=true
     if(!background && !data) status('Загружаем показатели…')
-    get('[data-refresh]').setAttribute('aria-busy','true')
+    if(!background) root.setAttribute('aria-busy','true')
     try {
       const result=await api('/goals',{signal:AbortSignal.timeout(15000)})
       if(id!==requestId) return
@@ -199,7 +187,7 @@ export function renderGoals(root,api,loggedIn) {
     } finally {
       if(id===requestId) {
         refreshing=false
-        get('[data-refresh]').removeAttribute('aria-busy')
+        root.removeAttribute('aria-busy')
       }
     }
   }
@@ -209,20 +197,6 @@ export function renderGoals(root,api,loggedIn) {
     const name=e.target.closest('[data-person]')?.dataset.person
     if(name) void person(get('[data-person-dialog]'),data,name,api)
   }
-  copy.onclick=async()=>{
-    const text=message(data,plan())
-    try {
-      await navigator.clipboard.writeText(text)
-      clearTimeout(timer)
-      get('[data-copied]').textContent='Цели скопированы'
-      copy.querySelector('span').textContent='Скопировано'
-      timer=setTimeout(()=>{
-        get('[data-copied]').textContent=''
-        copy.querySelector('span').textContent='Скопировать цели'
-      },2500)
-    } catch { prompt('Скопируйте текст целей',text) }
-  }
-  get('[data-refresh]').onclick=()=>void refresh()
   setInterval(()=>{if(loggedIn() && !document.hidden && !root.hidden) void refresh(true)},5000)
   return refresh
 }

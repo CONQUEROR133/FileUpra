@@ -53,10 +53,10 @@ export function setupBriefing(root,getData,getDaily) {
     const data=getData()
     if (!data?.store) { dialog.close();return }
     const ready=data.pulse?.state==='ready'
-    if (reset || !ready) format.value=ready?'now':'morning'
-    format.hidden=!ready
+    format.querySelector('[value=now]').hidden=!ready
+    if (reset || (!ready && format.value==='now')) format.value='morning'
     dialog.querySelector('[data-wait]').hidden=ready
-    const text=briefing(data,getDaily(),format.value==='now')
+    const text=format.value==='short' ? message(data,getDaily()) : briefing(data,getDaily(),format.value==='now')
     if (reset || text!==field.value) {
       field.value=text
       field.scrollTop=0

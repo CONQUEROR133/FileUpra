@@ -189,9 +189,25 @@ function renderReport(container,api) {
 }
 
 export function startWorkspace(api, signedIn) {
-  const links = document.querySelectorAll('[data-page]')
+  const nav = document.querySelector('.rail-nav')
+  const menu = document.querySelector('#app-menu')
+  const toggle = document.querySelector('.menu-toggle')
+  const mobile = matchMedia('(max-width: 860px)')
+  const refresh = menu.querySelector('[data-refresh]')
+  function placeNavigation() {
+    if (menu.matches(':popover-open')) menu.hidePopover()
+    if (mobile.matches) menu.prepend(nav)
+    else toggle.before(nav)
+  }
+  mobile.addEventListener('change', placeNavigation)
+  placeNavigation()
+  menu.addEventListener('click', event => {
+    if (event.target.closest('button, a')) menu.hidePopover()
+  })
+  const links = nav.querySelectorAll('[data-page]')
   const sections = [...document.querySelectorAll('main > .workspace-section')]
   function selectSection() {
+    if (menu.matches(':popover-open')) menu.hidePopover()
     const hash = location.hash.slice(1)
     const selected = sections.some(section => section.id === hash) ? hash : 'goals'
     for (const section of sections) section.hidden = section.id !== selected
@@ -199,6 +215,7 @@ export function startWorkspace(api, signedIn) {
       if (link.dataset.page === selected) link.setAttribute('aria-current', 'location')
       else link.removeAttribute('aria-current')
     })
+    refresh.hidden = selected !== 'goals'
     if (!signedIn()) return
     if (selected === 'schedule') void refreshRoster()
     if (selected === 'goals') void refreshGoals()
@@ -210,6 +227,7 @@ export function startWorkspace(api, signedIn) {
   }
 
   const refreshGoals = renderGoals(document.querySelector('#goals'), api, signedIn)
+  refresh.onclick = () => void refreshGoals()
   const refreshGrowth = renderGrowth(document.querySelector('#growth'), api, signedIn)
   const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
   const refreshGame = renderGame(document.querySelector('#game'),api,key=>{

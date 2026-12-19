@@ -22,12 +22,12 @@ export function changeView(r,previous) {
     ${decline?'<p class="sa-note sa-alert">Накопленный факт снизился. Проверьте возвраты и исправления в 1С.</p>':''}`
 }
 
-function riskView(totals,summary) {
+function riskView(totals,summary,quality) {
   const rows=monthlyPace(totals,summary.share)
   const count=rows.filter(x=>x.state==='behind').length
   const label=count?'Ниже темпа · '+count:rows.some(x=>x.state==='missing')?'Не все данные':'Без отставания'
-  return `<details data-fold="pace"><summary>Темп до конца месяца <span class="sa-tag ${count?'sa-down':''}">${label}</span></summary>
-    <div class="fold-content">
+  return `<details data-fold="pace"><summary>Темп и качество продаж ${count?`<span class="sa-tag sa-down">${label}</span>`:''}</summary>
+    <div class="fold-content"><h3>Темп до конца месяца · ${label}</h3>
     ${summary.workbook?`<p class="sa-note">Прогноз по дневным планам. Учтены дни по ${summary.workbook.day} декабря включительно</p>
     <dl class="sa-strip">${Object.entries({...salesKeys,base:'Основной товар',serviceWork:'Услуги',insurance:'Страховки'}).map(([k,label])=>{
       const value=summary.workbook.projections[k]
@@ -41,7 +41,8 @@ function riskView(totals,summary) {
       else if (x.uplift!==null) detail+=' · нужен темп на '+pct(x.uplift)+' выше'
       return facts(x.label,signed(x.gap,'₽'),detail)
     }).join('')}</dl>
-    ${rows.some(x=>x.uplift!==null)?'<p class="sa-note">Ускорение рассчитано относительно среднего темпа с начала месяца с учётом оставшейся доли плана.</p>':''}</div></details>`
+    ${rows.some(x=>x.uplift!==null)?'<p class="sa-note">Ускорение рассчитано относительно среднего темпа с начала месяца с учётом оставшейся доли плана.</p>':''}
+    <h3>Качество продаж</h3>${quality}</div></details>`
 }
 
 export function receiptStatus(q) {
@@ -87,15 +88,10 @@ export function qualityView(q) {
 
 export function storeAnalysis(data) {
   if (!data.totals) return ''
-  const reading={date:data.reportDate,store:data.storeName,updatedAt:data.updatedAt,
-    projectedRate:data.summary.projectedRate,totals:data.totals}
-  return riskView(data.totals,data.summary)+`
-    <details data-fold="changes"><summary>Что изменилось с прошлой загрузки</summary>
-      <div class="fold-content">${changeView(reading,data.previous)}</div></details>
-    <details data-fold="quality"><summary>Качество продаж</summary>
-      <div class="fold-content">${qualityView(data.quality)}
+  const quality=`${qualityView(data.quality)}
       ${data.previousQuality && data.previous?`<h3 class="sa-previous">Сверенные чеки из предыдущей загрузки</h3>
         <p class="sa-note">${stamp(data.previous.updatedAt)} МСК · данные на момент той загрузки</p>
         ${qualityView(data.previousQuality)}`:data.quality?.state==='ready'?'':'<p class="sa-note">В <a href="#report" data-open-history>истории отчётов</a> ищите пометку «с чеками · сверено».</p>'}
-      </div></details>`
+      `
+  return riskView(data.totals,data.summary,quality)
 }

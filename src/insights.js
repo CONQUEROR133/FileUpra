@@ -50,28 +50,40 @@ export async function person(dialog, r, name, api) {
   } catch {more.textContent='Не удалось загрузить выплаты.'}
 }
 
-export function calculator(root,result) {
-  const m=result.rows.find(e=>e.key==='manager')
-  if(!m || !result.settings.bands) return
-  const el=document.createElement('details')
-  el.className='extra'
-  el.innerHTML=`<summary>Что если? · Премия управляющего</summary>
-  <p>Сценарий без изменения отчёта. База ${money(m.grade)}</p>
-  ${Object.entries(metrics).map(([k,label])=>`<label class="slide">${label}<output></output><input type="range" min="0" max="${k==='turnover'?200:120}" value="100" aria-label="${label}"></label>`).join('')}
-  <div data-sum class="numbers"></div><p data-next></p>`
-  root.prepend(el)
-  function draw(){
-    const [t,a,b]=[...el.querySelectorAll('input')].map(i=>{
-      i.previousElementSibling.textContent=i.value+'%'
-      return Number(i.value)/100
+export function calculator(root, result, draft) {
+  const manager = result.rows.find(row => row.key === 'manager')
+  if (!manager || !result.settings.bands?.length) return
+  const el = document.createElement('details')
+  el.className = 'extra'
+  el.open = Boolean(draft.open)
+  el.innerHTML = `<summary>Премия управляющего</summary>
+    <p>Меняйте проценты выполнения плана магазина. ${Number.isFinite(manager.grade)
+      ? 'Целевая премия — '+money(manager.grade)+'.' : 'Для расчёта премии нужен грейд управляющего.'}</p>
+    <div class="pay-sliders">
+      ${Object.entries(metrics).map(([key,label]) => `<label class="slide">${label}<output></output>
+        <input type="range" min="0" max="${key === 'turnover' ? 200 : 120}" value="${draft[key] ?? 100}"
+          name="${key}" aria-label="${label}"></label>`).join('')}
+    </div>
+    <div data-sum class="numbers" role="status"></div><p data-next></p>`
+  root.append(el)
+  el.ontoggle = () => { if (el.isConnected) draft.open = el.open }
+  function draw() {
+    const [t,a,b] = [...el.querySelectorAll('input')].map(input => {
+      input.previousElementSibling.textContent = input.value+'%'
+      input.setAttribute('aria-valuetext', input.value+'%')
+      draft[input.name] = Number(input.value)
+      return Number(input.value)/100
     })
-    const {plan,fact}=m.metrics?.turnover??{}
-    const rate=multiplier(t,result.settings.bands)
-    const gap=v=>plan>0&&Number.isFinite(fact)?money(Math.max(0,plan*v-fact)):'—'
-    el.querySelector('[data-sum]').innerHTML=amount('Премия по сценарию',money(Number.isFinite(m.grade)?m.grade*rate*Math.min(1,a)*Math.min(1,b):null))+amount('Продать до цели',gap(t))
-    const next=[.81,.9,1,1.05,1.1,1.2].find(x=>x>t)
-    el.querySelector('[data-next]').textContent=next?'От текущего факта до '+pct(next*100)+' нужно '+gap(next):'Расчёт без верхнего ограничения премии.'
+    const { plan, fact } = manager.metrics?.turnover ?? {}
+    const rate = multiplier(t, result.settings.bands)
+    const gap = v => plan > 0 && Number.isFinite(fact) ? money(Math.max(0,plan*v-fact)) : '—'
+    const bonus = Number.isFinite(manager.grade) ? manager.grade*rate*Math.min(1,a)*Math.min(1,b) : null
+    el.querySelector('[data-sum]').innerHTML = amount('Премия по сценарию',money(bonus))+amount('Осталось продать',gap(t))
+    const next = [.81,.9,1,1.05,1.1,1.2].find(x => x > t)
+    el.querySelector('[data-next]').textContent = !(plan > 0 && Number.isFinite(fact))
+      ? 'Загрузите план и факт оборота магазина, чтобы увидеть остаток продаж.'
+      : next ? `До ${pct(next*100)} плана по обороту осталось продать на ${gap(next)}.` : 'У премии нет верхнего ограничения.'
   }
-  el.oninput=draw
+  el.oninput = draw
   draw()
 }

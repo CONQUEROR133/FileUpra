@@ -2,77 +2,32 @@ import { calculator } from './insights.js'
 import { escapeHtml } from './view-utils.js'
 import { renderEarnings } from './earnings-view.js'
 import './earnings.css'
+import './payroll.css'
 
-const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
+const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', trailingZeroDisplay: 'stripIfInteger' })
 const wholeRubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 })
+const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
+const reportDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 const rateKeys = ['turnover', 'accessories', 'services']
-const rateHeaders = ['Оборот', 'Аксессуары', 'Сервисы', 'Премия']
+const rateHeaders = ['Оборот', 'Аксессуары', 'Сервисы']
 const hourColumns = [
   ['regular', 'За часы'],
-  ['overtime', 'За переработки'],
+  ['overtime', 'Переработки'],
   ['holiday', 'За праздники'],
 ]
 const payColumns = [
   ['total', 'Без премии'],
-  ['bonus', 'Премия по факту'],
+  ['bonus', 'Премия'],
+  ['actual', 'Выплата'],
   ['forecastBonus', 'Прогноз премии'],
-  ['actual', 'Итого по факту'],
-  ['forecast', 'Итого с прогнозом премии'],
+  ['forecast', 'С прогнозом премии'],
 ]
-
 const format = (number, formatter) => Number.isFinite(number) ? formatter.format(number) : '—'
-
-function planTrack(value) {
-  return Number.isFinite(value)
-    ? `<span class="plan-track" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, value * 100))}%"></i></span>`
-    : ''
-}
-
-function rateCell(value, amount, label) {
-  let level = ''
-  if (Number.isFinite(value)) {
-    if (value >= 1) level = 'met'
-    else if (value >= 0.9) level = 'near'
-    else if (value >= 0.75) level = 'watch'
-    else if (value >= 0.5) level = 'low'
-    else level = 'behind'
-  }
-  return `<td class="payroll-rate" data-label="${label}" data-level="${level}">
-    <span class="rate-percent">${format(value, percent)}</span>
-    <span>${format(amount, wholeRubles)}</span>${planTrack(value)}</td>`
-}
-
-function table(id, label, columns, rows, cells, note = '') {
-  return `<section class="panel payroll-panel">
-    <header class="panel-head"><h2 id="${id}">${label}</h2></header>
-    ${note}
-    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="${id}">
-      <table class="data-table payroll-table">
-        <thead><tr><th scope="col">Сотрудник</th>${columns.map(column => `<th scope="col">${column}</th>`).join('')}</tr></thead>
-        <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${cells(row)}</tr>`).join('')}</tbody>
-      </table>
-    </div>
-  </section>`
-}
-
-function salaryTable(rows) {
-  const detail = hourColumns.filter(([key])=>rows.some(row=>Number.isFinite(row.payment[key])))
-  const columns = [...detail,...payColumns]
-  const notes = []
-  if (rows.some(row=>row.payment.derived)) {
-    notes.push('Без премии — итог 1С за вычетом фактической премии. Для разбивки по часам и доплатам нужен полный отчёт 1С.')
-    if (rows.some(row=>row.payment.derived && row.sources[0] !== '1С')) {
-      notes.push('Для строк без премии в 1С использована расчётная премия 0 ₽.')
-    }
-  }
-  notes.push('В прогнозе меняется только премия. Будущие часы сюда не входят.')
-  return table('payroll-hours','Зарплата',columns.map(([,label])=>label),rows,row=>{
-    const values = {...row.payment, bonus:row.actual.bonus, forecastBonus:row.forecast.bonus}
-    return columns.map(([key,label])=>
-      `<td class="pay-${key}" data-label="${label}">${format(values[key],currency)}</td>`).join('')
-  },`<p class="pay-note">${notes.join(' ')}</p>`)
-}
+const rub = n => format(n, currency)
+const nameOf = row => row.key === 'manager' ? 'Управляющий' : row.name
+const reportLink = '<a href="#report">Загрузите полный отчёт 1С</a>'
+const entry = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`
 
 function forecastAmount(row, key) {
   const plan = row.metrics?.[key]?.plan
@@ -80,137 +35,332 @@ function forecastAmount(row, key) {
   return Number.isFinite(plan) && Number.isFinite(rate) ? plan * rate : null
 }
 
-function performanceTable(phase, title, rows) {
-  return table(`payroll-${phase}`, title, rateHeaders, rows, row => {
-    const rates = row[phase]
-    return `${rateKeys.map((key, i) => rateCell(rates[key], phase === 'actual' ? row.metrics?.[key]?.fact : forecastAmount(row, key), rateHeaders[i])).join('')}<td data-label="Премия"><strong class="bonus-amount">${format(rates.bonus, currency)}</strong></td>`
-  })
+// Some exports have sales and plans but no KPI columns. Only the chart can
+// use their ratio. The bonus and payout always come from the payroll model.
+function progress(row, key) {
+  const { plan, fact } = row.metrics?.[key] ?? {}
+  return row.actual[key] ?? (plan > 0 && Number.isFinite(fact) ? fact / plan : null)
 }
 
-function employeeSummary(row) {
-  const measures = [
-    ...(Number.isFinite(row.grade) ? [['Целевая премия', row.grade]] : []),
-    [row.payment.derived ? 'Без премии · расчёт' : 'Часы и доплаты', row.payment.total],
-    ['Премия по факту', row.actual.bonus],
-    ['Итого с прогнозом премии', row.payment.forecast],
-    ...(Number.isFinite(row.monthPay) ? [['Оценка за месяц с учётом ещё '+row.future+' ч',row.monthPay]] : []),
+function plans(row) {
+  const title = row.key === 'manager' ? 'План магазина' : 'Личный план'
+  const hasSales = rateKeys.some(key => Number.isFinite(row.metrics?.[key]?.fact) || Number.isFinite(row.metrics?.[key]?.plan))
+  if (!hasSales && !rateKeys.some(key => Number.isFinite(row.actual[key]))) {
+    return '<section class="pay-plans"><h2>'+title+'</h2><p>В отчёте нет планов и продаж.</p></section>'
+  }
+  return `<section class="pay-plans">
+    <h2>${title}</h2>
+    ${rateKeys.map((key, index) => {
+      const rate = progress(row, key)
+      const { plan, fact } = row.metrics?.[key] ?? {}
+      const forecast = forecastAmount(row, key)
+      const track = Number.isFinite(rate)
+        ? `<div class="pay-track" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, rate*100))}%"></i></div>` : ''
+      return `<div class="pay-metric">
+        <div><h3>${rateHeaders[index]}</h3><strong>${format(rate, percent)}</strong></div>
+        ${track}
+        <div class="pay-caption">
+          <span>${Number.isFinite(fact) && Number.isFinite(plan)
+            ? `${decimal.format(fact)} из ${rub(plan)}`
+            : Number.isFinite(plan) ? 'План '+rub(plan) : Number.isFinite(fact) ? 'Факт '+rub(fact) : 'Нет сумм в отчёте'}</span>
+          ${Number.isFinite(forecast) ? `<span>Прогноз <b>${rub(forecast)}</b></span>` : ''}
+        </div>
+      </div>`
+    }).join('')}
+  </section>`
+}
+
+function forecastSummary(row, result) {
+  const { payment, monthPay, future, forecast } = row
+  if (!Number.isFinite(payment.forecast)) {
+    if (!Number.isFinite(forecast.bonus) && result.dayOne && row.key === 'manager') return '<p>Прогноз для управляющего появится со второго дня месяца.</p>'
+    if (!Number.isFinite(forecast.bonus) && result.needsSchedule && row.key !== 'manager' && rateKeys.every(k => row.forecast[k] == null)) {
+      return '<p>Для прогноза нужна хотя бы одна отработанная смена. <a href="#schedule">Проверьте график</a>.</p>'
+    }
+    return Number.isFinite(payment.actual)
+      ? `<p>${reportLink} с оплатой за часы и прогнозом премии.</p>` : ''
+  }
+  const month = Number.isFinite(monthPay)
+  const title = month ? 'Прогноз за месяц' : 'С прогнозом премии'
+  const note = month && future > 0
+    ? `Учтены премия ${rub(forecast.bonus)} и ещё ${decimal.format(future)}\u00a0ч по графику.`
+    : `Премия ${rub(forecast.bonus)}. ${month ? 'По графику больше нет смен.' : 'Будущие часы не учтены.'}`
+  return `<div class="pay-estimate">
+    <div><h3>${title}</h3><strong>${rub(month ? monthPay : payment.forecast)}</strong></div>
+    <p>${note}</p>
+  </div>`
+}
+
+function explanation(row, result) {
+  const { payment, sources, scenario, kpiSources } = row
+  const manager = row.key === 'manager'
+  const grade = scenario?.grade ?? row.grade
+  const breakdown = hourColumns.filter(([key]) => Number.isFinite(payment[key]))
+  const origin = index => sources?.[index] === '1С' ? '1С' : 'расчёт'
+  const rows = [
+    ...breakdown.map(([key,label]) => entry(label, rub(payment[key]))),
+    Number.isFinite(grade) && entry('Целевая премия', rub(grade)),
+    Number.isFinite(row.actual.bonus) && entry('Премия · '+origin(0), rub(row.actual.bonus)),
+    Number.isFinite(row.forecast.bonus) && entry('Прогноз премии · '+origin(1), rub(row.forecast.bonus)),
+    Number.isFinite(payment.forecast) && entry('С прогнозом премии, без будущих смен', rub(payment.forecast)),
+    row.future > 0 && Number.isFinite(row.monthPay) && entry('Будущие смены · '+decimal.format(row.future)+'\u00a0ч', rub(row.monthPay-payment.forecast)),
+  ].filter(Boolean)
+  const notes = [
+    payment.derived && 'Оплата без премии — это итог 1С за вычетом премии.' +
+      (sources?.[0] !== '1С' ? ' В отчёте премия не указана, по расчёту она равна 0\u00a0₽.' : ''),
+    result.settings.region === 'Архангельск' && (manager
+      ? 'Если в 1С нет премии, используем грейд Архангельска и выполнение планов по обороту, аксессуарам и сервисам.'
+      : 'Если в 1С нет премии, рассчитываем её предварительно по шкале продавцов V2.'),
+    Number.isFinite(row.monthPay) && row.future > 0 && 'Стоимость будущих смен считаем по тарифу 1С без дополнительных выплат.',
+    kpiSources && 'Прогноз по категориям — '+rateKeys.map((_,i) => rateHeaders[i].toLowerCase()+' ('+escapeHtml(kpiSources[i])+')').join(', ')+'.',
+    result.settings.staffCount && 'Штат магазина — '+escapeHtml(String(result.settings.staffCount))+' чел.',
   ]
-  return `<strong class="salary-amount">${format(row.payment.actual, currency)}</strong>
-    <dl class="salary-details">${measures.map(([label, value]) =>
-      `<div><dt>${label}</dt><dd>${format(value, currency)}</dd></div>`).join('')}</dl>
-    <p class="table-note">Факт премии · ${row.sources?.[0]??'—'} / прогноз · ${row.sources?.[1]??'—'} / итог · ${row.sources?.[2]??'—'}</p>
-    ${row.kpiSources ? '<p class="table-note">Прогноз оборота, аксессуаров и сервисов · '+row.kpiSources.join(' / ')+'</p>' : ''}
-    ${Number.isFinite(row.monthPay)?'<p class="table-note">Будущие часы по графику умножены на тариф 1С без будущих доплат.</p>':''}
-    <div class="salary-plans">${rateKeys.map((key, index) => {
-      const actual = row.actual[key]
-      return `<article class="salary-plan"><header><h3>${rateHeaders[index]}</h3>
-        <span class="plan-percent">План ${format(row.metrics?.[key]?.plan, currency)}</span></header>${planTrack(actual)}
-        <p>Факт <strong>${format(row.metrics?.[key]?.fact, currency)}</strong></p><p>Прогноз <strong>${format(forecastAmount(row, key), currency)}</strong></p></article>`
-    }).join('')}</div>`
+  return `<details class="pay-info">
+    <summary>${Number.isFinite(payment.actual) ? 'Как рассчитана выплата' : 'Какие данные нужны для расчёта'}</summary>
+    <div>${rows.length ? `<dl>${rows.join('')}</dl>` : ''}
+    <div><p>${Number.isFinite(payment.actual)
+      ? 'Итоговую сумму и премию берём из 1С, если они есть в отчёте.'
+      : 'Проверьте строку «Итого», колонки выполнения плана, прогноза премии и оплаты за часы.'}</p>
+    ${notes.filter(Boolean).map(note => `<p>${note}</p>`).join('')}</div></div>
+  </details>`
+}
+
+function employeeSummary(row, result) {
+  const { payment, actual } = row
+  const booked = Number.isFinite(payment.actual)
+  const source = row.sources?.[2] === '1С' ? 'Выплата по отчёту' : 'Расчётная выплата'
+  const parts = [
+    Number.isFinite(payment.total) && entry(payment.derived ? 'Без премии' : 'Часы и доплаты', rub(payment.total)),
+    Number.isFinite(actual.bonus) && entry('Премия', rub(actual.bonus)),
+    !Number.isFinite(payment.forecast) && Number.isFinite(row.forecast.bonus) && entry('Прогноз премии', rub(row.forecast.bonus)),
+  ].filter(Boolean)
+  return `<div class="pay-grid">
+    <section class="pay-earned">
+      ${booked
+        ? `<h2>${source}</h2><strong class="pay-amount">${rub(payment.actual)}</strong>`
+        : `<h2>Выплата пока неизвестна</h2><p>${reportLink} с оплатой за часы и премией.</p>`}
+      ${parts.length ? `<dl>${parts.join('')}</dl>` : ''}
+      ${forecastSummary(row, result)}
+    </section>
+    ${plans(row)}
+  </div>${explanation(row, result)}`
+}
+
+function table(id, label, columns, rows, cells, note = '') {
+  return `<section class="payroll-panel ${id === 'payroll-hours' ? 'pay-wages' : 'pay-sales'}" aria-labelledby="${id}">
+    <h3 id="${id}" class="visually-hidden">${label}</h3>
+    <table class="payroll-table" aria-labelledby="${id}">
+      <thead><tr><th scope="col">Сотрудник</th>${columns.map(column => `<th scope="col">${column}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((row, index) => `<tr><th scope="row">
+        <button type="button" data-employee="${index}" title="Открыть личный расчёт">${escapeHtml(nameOf(row))}</button>
+      </th>${cells(row, index)}</tr>`).join('')}</tbody>
+    </table>${note}
+  </section>`
+}
+
+function emptyTable(phase, title, message) {
+  return `<section class="payroll-panel" aria-labelledby="payroll-${phase}">
+    <h3 id="payroll-${phase}" class="visually-hidden">${title}</h3>
+    <p class="pay-note">${message}</p>
+  </section>`
+}
+
+function salaryTable(rows) {
+  const values = rows.map(row => ({ ...row.payment, bonus: row.actual.bonus, forecastBonus: row.forecast.bonus }))
+  const columns = [...hourColumns, ...payColumns].filter(([key]) =>
+    values.some(amounts => Number.isFinite(amounts[key])))
+  if (!columns.length) return emptyTable('hours', 'Зарплата', `В отчёте нет начислений. ${reportLink} с оплатой за часы и премиями.`)
+  const notes = []
+  if (!rows.some(row => Number.isFinite(row.payment.actual))) {
+    notes.push('Для расчёта выплат нужен полный <a href="#report">отчёт 1С</a> с оплатой за часы и премиями.')
+  }
+  if (rows.some(row => Number.isFinite(row.payment.forecast))) {
+    notes.push('В прогнозе меняется только премия. Будущие часы сюда не входят.')
+  }
+  if (rows.some(row => row.payment.derived)) {
+    notes.push('Если разбивки по часам нет, из итога 1С вычитаем премию.')
+    if (rows.some(row => row.payment.derived && row.sources?.[0] !== '1С')) {
+      notes.push('В строках без премии в 1С расчёт подтвердил премию 0\u00a0₽.')
+    }
+  }
+  return table('payroll-hours', 'Зарплата', columns.map(([,label]) => label), rows, (_, index) => {
+    const amounts = values[index]
+    return columns.map(([key,label]) =>
+      `<td class="pay-${key}" data-label="${label}">${rub(amounts[key])}</td>`).join('')
+  }, notes.length ? `<p class="pay-note">${notes.join(' ')}</p>` : '')
+}
+
+function performanceTable(phase, title, rows) {
+  const hasBonus = rows.some(row => Number.isFinite(row[phase].bonus))
+  if (phase === 'forecast' && !hasBonus && !rows.some(row => rateKeys.some(key => Number.isFinite(row.forecast[key])))) {
+    return emptyTable(phase, title, 'Пока нет прогноза продаж. Проверьте данные в <a href="#report">отчёте</a> и <a href="#schedule">графике смен</a>.')
+  }
+  const headers = hasBonus ? [...rateHeaders, 'Премия'] : rateHeaders
+  return table(`payroll-${phase}`, title, headers, rows, row => {
+    const cells = rateKeys.map((key, index) => {
+      const actual = phase === 'actual'
+      const rate = actual ? progress(row, key) : row.forecast[key]
+      const amount = actual ? row.metrics?.[key]?.fact : forecastAmount(row, key)
+      return `<td class="pay-rate" data-label="${rateHeaders[index]}">
+        <span>${format(amount, wholeRubles)}</span>${Number.isFinite(rate) ? `<small>${format(rate, percent)}</small>` : ''}</td>`
+    })
+    if (hasBonus) cells.push(`<td class="pay-bonus" data-label="Премия">${rub(row[phase].bonus)}</td>`)
+    return cells.join('')
+  })
 }
 
 export function renderPayroll(container, { api, dateLabel }) {
   container.innerHTML = `
-    <header class="screen-head">
-      <div class="screen-title">
+    <header class="pay-head">
+      <div>
         <h1 class="section-heading" id="payroll-title">Расчёт выплат</h1>
-        <p class="lede" data-payroll-source></p>
+        <p class="context" data-payroll-source></p>
       </div>
-      <div class="head-controls"><button class="button button-quiet" type="button" data-payroll-refresh>Обновить</button></div>
+      <label data-payroll-picker hidden>Сотрудник</label>
+      <button class="button" type="button" data-payroll-refresh aria-label="Обновить расчёт" title="Обновить расчёт">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <path d="M20 5v5h-5M4 19v-5h5M20 10a8.25 8.25 0 0 0-15-2M4 14a8.25 8.25 0 0 0 15 2"/>
+        </svg>
+      </button>
     </header>
     <p class="status" data-payroll-status role="status"></p>
-    <div class="payroll-results" data-payroll-results></div>`
+    <div data-payroll-results></div>`
 
   const source = container.querySelector('[data-payroll-source]')
+  const picker = container.querySelector('[data-payroll-picker]')
+  const reload = container.querySelector('[data-payroll-refresh]')
   const status = container.querySelector('[data-payroll-status]')
   const output = container.querySelector('[data-payroll-results]')
   let requestId = 0
-  let phase='actual'
+  let phase = 'actual'
   let selectedEmployeeKey = null
+  let fromGame = false
   const drafts = new Map()
-  let gameOpen = false
 
-  async function refresh() {
-    const id = ++requestId
-    status.textContent = 'Загружаем расчёт…'
-    try {
-      const result = await api('/payroll', { signal: AbortSignal.timeout(15000) })
-      if (id !== requestId) return
-      source.textContent = [result.reportDate && `Отчёт от ${dateLabel(result.reportDate)}`, result.settings.region, `Штатка ${result.settings.staffCount}`].filter(Boolean).join(' · ')
-      const rows = result.rows
-      if (!rows.length) {
-        status.textContent = ''
-        output.innerHTML = `<section class="panel"><div class="empty-state"><div>
-          <h2>Расчёт появится после загрузки отчёта</h2>
-          <p>Вставьте полный отчёт с выполнением, прогнозом и выплатами за часы во вкладке <a href="#report">«План / факт»</a>.</p>
-        </div></div></section>`
-        return
-      }
+  function render(result) {
+    const { rows, settings, reportDate } = result
+    source.textContent = [settings.region, reportDate && `Отчёт от ${dateLabel(reportDate, reportDay)}`].filter(Boolean).join(' · ')
+    picker.hidden = !rows.length
+    picker.querySelector('select')?.remove()
+    if (!rows.length) {
+      fromGame = false
+      output.innerHTML = `<section class="surface pay-empty">
+        <h2>Расчёта пока нет</h2>
+        <p>Загрузите отчёт 1С с продажами, премиями и оплатой за часы.</p>
+        <a class="button" href="#report">Перейти в «План / факт»</a>
+      </section>`
+      return
+    }
 
-      const notices = []
-      if (result.settings.region === 'Архангельск') {
-        notices.push('Приоритет у сумм 1С. Без них для управляющего используются грейд Архангельска, аксессуары и сервисы, для продавцов — предварительный расчёт V2.')
-      }
-      if (result.dayOne) notices.push('Прогноз управляющего появится со второго дня месяца при наличии данных.')
-      if (result.needsReport) notices.push('Для пустых значений проверьте строку «Итого» и колонки выполнения, прогноза и выплат за часы в полном отчёте.')
-      if (result.needsSchedule) notices.push('Для прогноза по сменам нужен график с отработанной сменой до даты отчёта.')
-      status.textContent = notices.join(' ')
-      const selectedIndex = Math.max(0, rows.findIndex(row => row.key === selectedEmployeeKey))
-      selectedEmployeeKey = rows[selectedIndex].key ?? null
-      output.innerHTML = `
-        <section class="salary-overview" aria-labelledby="salary-summary-title">
-          <header><h2 id="salary-summary-title">Личный расчёт</h2>
-            <label>Сотрудник <select data-payroll-person>${rows.map((row, index) =>
-              `<option value="${index}" ${index === selectedIndex ? 'selected' : ''}>${escapeHtml(row.name)}</option>`).join('')}</select></label>
-          </header>
-          <details class="eg-box" ${gameOpen?'open':''}>
-            <summary><span>Большая игра</span><span>Конструктор зарплаты</span></summary>
-            <div class="eg-body"></div>
-          </details>
-          <div class="eg-actual">Выплата с премией по факту</div>
-          <div data-salary-summary>${employeeSummary(rows[selectedIndex])}</div>
-        </section>
-        <div class="phase-switch"><button data-phase="actual">Факт</button><button data-phase="forecast">Прогноз</button><button data-phase="hours">Зарплата</button></div>
-        <div class="payroll-performance">
-          ${performanceTable('actual', 'Факт', rows)}
-          ${performanceTable('forecast', 'Прогноз', rows)}
+    const scope = [reportDate?.slice(0,7), settings.region]
+    const selected = rows.findIndex(row => row.key === selectedEmployeeKey)
+    if (selected < 0 && fromGame) {
+      fromGame = false
+      status.textContent = 'В новом отчёте нет выбранного сотрудника. Выберите другого в списке.'
+    }
+    const open = fromGame || output.querySelector('.eg-box')?.open
+    const infoOpen = output.querySelector('.pay-info')?.open
+    const select = document.createElement('select')
+    select.dataset.payrollPerson = ''
+    rows.forEach((row,index) => select.add(new Option(nameOf(row), String(index))))
+    picker.append(select)
+    output.innerHTML = `
+      <div class="surface" data-salary-summary></div>
+      <section class="surface pay-tools" aria-label="Сценарии">
+        <details class="eg-box" ${open ? 'open' : ''}>
+          <summary>Конструктор зарплаты <span data-scenario-person></span></summary>
+          <div class="eg-body"></div>
+        </details>
+      </section>
+      <section class="surface pay-team" aria-labelledby="team-pay-title">
+        <div class="row-title"><h2 id="team-pay-title">По сотрудникам</h2>
+          <div class="phase-switch" role="group" aria-label="Показатели сотрудников">
+            <button type="button" data-phase="actual">Факт</button>
+            <button type="button" data-phase="forecast">Прогноз</button>
+            <button type="button" data-phase="hours">Зарплата</button>
+          </div>
         </div>
-        ${salaryTable(rows)}`
-      calculator(output,result)
-      const game = output.querySelector('.eg-box')
-      game.ontoggle = () => { if(game.isConnected)gameOpen=game.open }
-      function showScenario(row){
-        const key = JSON.stringify([result.reportDate?.slice(0,7),result.settings.region,row.key])
-        if(!drafts.has(key)) drafts.set(key,{})
-        renderEarnings(game.querySelector('.eg-body'),row,result.settings,drafts.get(key))
+        ${performanceTable('actual', 'Факт', rows)}
+        ${performanceTable('forecast', 'Прогноз', rows)}
+        ${salaryTable(rows)}
+      </section>`
+    const game = output.querySelector('.eg-box')
+    const summary = output.querySelector('[data-salary-summary]')
+    function draftFor(key) {
+      const id = JSON.stringify([...scope, key])
+      if (!drafts.has(id)) drafts.set(id, {})
+      return drafts.get(id)
+    }
+    function choose(index) {
+      const row = rows[index]
+      select.selectedIndex = index
+      select.title = nameOf(row)
+      selectedEmployeeKey = row.key
+      summary.innerHTML = employeeSummary(row, result)
+      game.querySelector('[data-scenario-person]').textContent = nameOf(row)
+      renderEarnings(game.querySelector('.eg-body'), row, settings, draftFor(row.key))
+      for (const button of output.querySelectorAll('[data-employee]')) {
+        button.setAttribute('aria-current', String(Number(button.dataset.employee) === index))
       }
-      showScenario(rows[selectedIndex])
-      function changePhase(key){
-        phase=key
-        output.querySelector('.payroll-performance').hidden=key==='hours'
-        for(const button of output.querySelectorAll('[data-phase]')){
-          const active=key===button.dataset.phase
-          button.setAttribute('aria-pressed',String(active))
-          output.querySelector('#payroll-'+button.dataset.phase).closest('section').hidden=!active
-          button.onclick=()=>changePhase(button.dataset.phase)
-        }
+    }
+    function changePhase(key) {
+      phase = key
+      for (const button of output.querySelectorAll('[data-phase]')) {
+        const active = key === button.dataset.phase
+        button.setAttribute('aria-pressed', String(active))
+        output.querySelector('#payroll-'+button.dataset.phase).closest('section').hidden = !active
       }
-      changePhase(phase)
-      output.querySelector('[data-payroll-person]').addEventListener('change', event => {
-        const row = rows[Number(event.currentTarget.value)]
-        selectedEmployeeKey = row.key ?? null
-        showScenario(row)
-        output.querySelector('[data-salary-summary]').innerHTML = employeeSummary(row)
-      })
-    } catch (error) {
-      if (id === requestId) status.textContent = error.message
+    }
+    calculator(output.querySelector('.pay-tools'), result, draftFor('manager-sliders'))
+    choose(Math.max(0, selected))
+    if (infoOpen) summary.querySelector('.pay-info').open = true
+    changePhase(phase)
+    select.onchange = () => choose(select.selectedIndex)
+    output.querySelector('.pay-team').onclick = event => {
+      const button = event.target.closest('button')
+      if (!button) return
+      if (button.dataset.phase) changePhase(button.dataset.phase)
+      if (button.hasAttribute('data-employee')) {
+        choose(Number(button.dataset.employee))
+        select.focus({ preventScroll: true })
+        container.scrollIntoView({ block: 'start' })
+      }
+    }
+    if (fromGame) {
+      fromGame = false
+      game.querySelector('summary').focus({ preventScroll: true })
+      game.scrollIntoView({ block: 'start' })
     }
   }
 
-  container.querySelector('[data-payroll-refresh]').addEventListener('click', () => void refresh())
-  refresh.chooseSeller=key=>{
-    selectedEmployeeKey='seller:'+key
-    gameOpen=true
+  async function refresh() {
+    const id = ++requestId
+    reload.disabled = true
+    output.setAttribute('aria-busy', 'true')
+    status.removeAttribute('data-state')
+    status.textContent = output.children.length ? '' : 'Загружаем расчёт…'
+    try {
+      const result = await api('/payroll', { signal: AbortSignal.timeout(15000) })
+      if (id !== requestId) return
+      status.textContent = ''
+      render(result)
+    } catch (error) {
+      if (id !== requestId) return
+      status.dataset.state = 'error'
+      status.textContent = (output.children.length ? 'Показаны прежние данные. ' : '') + error.message
+    } finally {
+      if (id === requestId) {
+        reload.disabled = false
+        output.removeAttribute('aria-busy')
+      }
+    }
+  }
+
+  reload.addEventListener('click', () => void refresh())
+  refresh.chooseSeller = key => {
+    selectedEmployeeKey = 'seller:'+key
+    fromGame = true
   }
   return refresh
 }

@@ -2,7 +2,7 @@ import { earningsModel, estimate, keys, milestone, money, opportunities, targetS
 
 const labels = {turnover:'Оборот',accessories:'Аксессуары',services:'Сервисы'}
 const decimal = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2})
-const rub = n => Number.isFinite(n) ? decimal.format(n)+' ₽' : '—'
+const rub = n => Number.isFinite(n) ? decimal.format(n)+'\u00a0₽' : '—'
 const value = n => Number.isFinite(n) ? decimal.format(n) : ''
 const fullPercent = n => Math.floor(Number((n*100).toPrecision(15)))+'%'
 function read(input) {
@@ -29,42 +29,47 @@ function ladder(model,base) {
 
 function summary(model,result,goal,manual) {
   if(result.error)return `<p class="eg-alert">${result.error}</p>`
-  if(result.unreachable)return `<p class="eg-alert">При этой оплате без премии максимум по шкале — ${rub(result.maximum)}. Уменьшите цель.</p>`
+  if(result.unreachable)return `<p class="eg-alert">По этой шкале можно получить до ${rub(result.maximum)}. Уменьшите цель.</p>`
   const gap = goal===null ? null : money(goal-result.pay)
-  const status=gap===null ? (manual?'Ваши суммы':'При закрытии планов')
-    : gap>0 ? 'До цели '+rub(gap) : gap<0 ? 'Выше цели на '+rub(-gap) : 'Цель достигнута'
-  const note = goal!==null && !manual && !result.left.turnover ? 'Для этой цели достаточно текущих продаж.'
-    : !model.count && result.left.turnover>0 ? model.count===0
+  const status=gap===null ? (manual?'Ваши суммы':'При выполнении планов')
+    : gap>0 ? 'До цели '+rub(gap) : gap<=-1 ? 'Выше цели на '+rub(-gap) : 'Цель достигнута'
+  const { turnover, accessories, services } = result.left
+  const average = model.count>0 && turnover>0
+    ? item(model.store?'В среднем за день':'В среднем за смену', Math.ceil(turnover/model.count)) : ''
+  const note = goal!==null && !manual && !turnover ? 'Для этой цели достаточно текущих продаж.'
+    : !model.count && turnover>0 ? model.count===0
       ? 'В этом месяце по графику не осталось '+(model.store?'дней.':'смен. Проверьте график.')
-      : 'Загрузите график, чтобы увидеть расчёт на смену.' : ''
+      : '<a href="#schedule">Загрузите график</a>, чтобы увидеть расчёт на смену.' : ''
   return `<div class="eg-pay"><div><span>Зарплата по сценарию</span>
       <strong>${rub(result.pay)}</strong></div><b class="${gap>0?'eg-short':''}">${status}</b></div>
-    <div class="eg-parts">${item('Премия',result.bonus)}
-      <div><span>Полных % оборота</span><b>${fullPercent(result.rates.turnover)}</b></div>
-      ${item('Ещё продать',result.left.turnover)}</div>
-    ${result.left.turnover>0?`<p>Из них на аксессуары — ${rub(result.left.accessories)}, на сервисы — ${rub(result.left.services)}.</p>
-      ${model.todayShare>0?'<p><b>Сегодня · '+rub(Math.ceil(result.left.turnover*model.todayShare))+' оборота</b></p>':''}`:''}
+    <div class="eg-parts">
+      ${item('Премия',result.bonus)}
+      <div><span>Выполнение плана оборота</span><b>${fullPercent(result.rates.turnover)}</b></div>
+      ${item('Осталось продать',turnover)}${average}
+    </div>
+    ${turnover>0?`<p>До конца месяца осталось продать аксессуаров на ${rub(accessories)} и сервисов на ${rub(services)}.</p>
+      ${model.todayShare>0?'<p><b>Цель на сегодня — '+rub(Math.ceil(turnover*model.todayShare))+' по обороту.</b></p>':''}`:''}
     ${note?`<p>${note}</p>`:''}`
 }
 
 function template(m) {
-  const source=m.store?'По магазину':'Личные продажи'
-  const calendar=m.count ? ` · ${m.store?'Дней':'Смен'} осталось ${m.count}`:''
-  return `<div class="eg-head"><h3>${source}${calendar}</h3>
+  const source=m.store?'Продажи магазина':'Личные продажи'
+  const calendar=m.count ? ` · ${m.store?'дней':'смен'} осталось\u00a0${m.count}`:''
+  return `<div class="eg-head"><h3>Сколько нужно продать</h3>
     <button type="button" data-clear>Сбросить</button></div>
-    <p>Укажите, сколько хотите заработать за месяц. Покажем, сколько ещё нужно продать.</p>
+    <p>${source}${calendar}. Сценарий не меняет отчёт.</p>
     <div class="eg-fields">
-      <label>Желаемая зарплата, ₽${input('goal','Желаемая зарплата','Например, 100 000')}</label>
+      <label>Желаемая зарплата за месяц, ₽${input('goal','Желаемая зарплата','Например, 100 000')}</label>
       <details class="eg-base" ${m.base===null?'open':''}>
-        <summary>Оплата за часы · <span data-base-value></span></summary>
+        <summary>Часы и доплаты · <span data-base-value></span></summary>
         <label>Часы и доплаты за весь месяц, ₽${input('base','Оплата за месяц без премии','Например, 35 000')}</label>
-        <p>Сложите оплату всех смен и доплаты за месяц. Премию за продажи посчитаем отдельно. Например, 160 ч × 250 ₽ + 2 000 ₽ доплат = 42 000 ₽.</p>
+        <p>Сложите оплату смен и доплаты за месяц. Например, 160\u00a0ч × 250\u00a0₽ + 2\u00a0000\u00a0₽ = 42\u00a0000\u00a0₽.</p>
         <p data-base-hint></p>
       </details>
     </div>
     <div class="eg-result" role="status" aria-live="polite" aria-atomic="true"></div>
     <details class="eg-manual"><summary>Изменить продажи вручную</summary>
-    <p>Введите зарплату выше или измените суммы ниже. Аксессуары и сервисы входят в оборот.</p>
+    <p>Введите продажи за весь месяц, включая уже сделанные. Аксессуары и сервисы входят в оборот.</p>
     <div class="eg-goals">${keys.map(k=>`<div class="eg-goal">
       <div><strong>${labels[k]}</strong><span>План ${rub(m.plan[k])} · Факт ${rub(m.fact[k])}</span></div>
       <label>За месяц, ₽${input(k,labels[k]+' за месяц')}</label>
@@ -85,7 +90,13 @@ function template(m) {
 
 export function renderEarnings(root,row,settings,draft) {
   const m=earningsModel(row,settings)
-  if (m.error) {root.textContent=m.error;return}
+  if (m.error) {
+    root.oninput=root.onfocusin=root.onfocusout=root.onclick=null
+    const hint=document.createElement('p')
+    hint.textContent=m.error
+    root.replaceChildren(hint)
+    return
+  }
   root.innerHTML=template(m)
   const find=s=>root.querySelector(s)
   const inputs=Object.fromEntries([...root.querySelectorAll('[data-amount]')].map(e=>[e.dataset.amount,e]))
@@ -99,7 +110,7 @@ export function renderEarnings(root,row,settings,draft) {
   if(manual)fill(draft.sales)
   function update(){
     const fixed=read(base), target=read(goal)
-    const result=goal.value.trim() && (target===null || target===0) ? {error:'Укажите желаемую зарплату больше нуля.'}
+    const result=goal.value.trim() && (target===null || target===0) ? {error:'Введите сумму больше нуля, например 100\u00a0000.'}
       : manual ? estimate(m,fixed,amount())
       : target!==null ? targetSales(m,fixed,target) : milestone(m,fixed,100)
     if(!manual)fill(result.sales??m.fact)
@@ -108,10 +119,15 @@ export function renderEarnings(root,row,settings,draft) {
     draft.sales=manual?amount():null
     find('[data-base-value]').textContent=fixed===null?'укажите сумму':rub(fixed)
     find('[data-base-hint]').textContent=custom ? 'Оплата без премии задана вручную для этого сценария.'
-      : m.base===null ? 'В отчёте нет оплаты без премии. Введите её вручную.'
-      : m.extra!=null ? 'Учтено начисленное и ещё '+m.hoursLeft+' ч по тарифу 1С без будущих доплат.'
-      : 'Взято начисленное без премии. Если ожидаете ещё оплату за часы, укажите сумму за весь месяц.'
-    find('.eg-result').innerHTML=summary(m,result,target,manual)
+      : m.base===null ? 'В отчёте нет оплаты без премии. Введите сумму вручную.'
+      : m.extra!=null ? m.hoursLeft>0 ? 'В сумму входят начисления и ещё '+value(m.hoursLeft)+'\u00a0ч по тарифу 1С без будущих доплат.' : 'Учтены все часы по графику.'
+      : 'Учтены только начисления без премии. Можно указать сумму с будущими сменами.'
+    const waiting=m.base===null && !custom && !goal.value.trim() && !manual
+    goal.setAttribute('aria-invalid',String(!!goal.value.trim() && !(target>0)))
+    base.setAttribute('aria-invalid',String(!waiting && fixed===null))
+    find('[data-clear]').hidden=!goal.value && !custom && !manual
+    find('.eg-result').hidden=waiting
+    find('.eg-result').innerHTML=waiting?'':summary(m,result,target,manual)
     if(!manual && result.sales && fixed!==null && !custom && m.extra==null)
       find('.eg-result').insertAdjacentHTML('beforeend','<p>Учтены только начисленные часы. Чтобы добавить будущие смены, уточните оплату за часы выше.</p>')
     for(const k of keys){
@@ -152,13 +168,17 @@ export function renderEarnings(root,row,settings,draft) {
       manual=custom=false
       find('.eg-base').open=m.base===null
       find('.eg-manual').open=false
+      find('.eg-ladder').open=false
+      goal.focus({preventScroll:true})
     }else if(button.hasAttribute('data-auto'))manual=false
     else{
       manual=true
       fill(button.dataset.step?milestone(m,read(base),Number(button.dataset.step)).sales:m.fact)
     }
     update()
-    if(button.dataset.step)find('.eg-result').scrollIntoView({block:'center'})
+    if(button.dataset.step || button.hasAttribute('data-auto') || button.hasAttribute('data-fact')){
+      find('.eg-result').scrollIntoView({block:'nearest'})
+    }
   }
   update()
 }

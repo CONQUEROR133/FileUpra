@@ -88,7 +88,7 @@ async function openWorkspace() {
     if (!token) return
     startWorkspace(api, () => Boolean(token))
     shell.hidden = false
-    requiredElement('[data-settings]').hidden = false
+    requiredElement('.menu-toggle').hidden = false
     logout.hidden = false
     pending.hidden = true
   } catch {

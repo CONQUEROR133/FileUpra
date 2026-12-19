@@ -29,7 +29,7 @@ test('Без весов используется равномерная лини
 test('Перевыполнение отображается без отрицательного остатка и ограничения процента',()=>{
   const html=overview(example('2026-11-30',10000000,16000000))
   expect(html).toContain('160%')
-  expect(html).toContain('Сверх плана 6 000 000 ₽')
+  expect(html).toContain('<dt>Сверх плана</dt><dd>6 000 000 ₽</dd>')
   expect(html).toContain('width:100%')
 })
 

@@ -29,7 +29,7 @@ export default defineConfig(({ mode }) => {
       manifest: {
         name: 'УПРА — помощник управляющего', short_name: 'УПРА', lang: 'ru',
         start_url: './', scope: './', display: 'standalone',
-        theme_color: '#3556a9', background_color: '#ffffff',
+        theme_color: '#ffffff', background_color: '#f7f8fa',
         icons: [192, 512].map(size => ({ src: `icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })),
       },
       workbox: {

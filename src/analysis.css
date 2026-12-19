@@ -1,5 +1,3 @@
-.sa-actions { display:flex; align-items:stretch; gap:10px; }
-.sa-actions .button { border-radius:10px; margin:0; min-height:44px; }
 .sa-brief { width:min(94vw,38rem); }
 .sa-brief select, .sa-brief textarea { width:100%; min-width:0; padding:10px; font-size:1rem; }
 .sa-brief textarea { display:block; line-height:1.55; margin:12px 0; height:clamp(10rem,49dvh,30rem); resize:vertical; }
@@ -24,12 +22,6 @@
 .sa-quality { padding-bottom:12px; }
 .sa-previous { margin:18px 0 0; padding-top:16px; border-top:1px solid var(--hairline); font-size:1rem; }
 @media(max-width:760px) {
-  .overview-head .context { display:grid; grid-template-columns:1fr auto; margin-block:5px; }
-  .overview-head [data-updated] { grid-column:1; margin:0; width:auto; }
-  .overview-head [data-updated]::before { display:none; }
-  .overview-head .icon-action { grid-column:2; grid-row:1/3; margin:0; }
-  .sa-actions { margin:6px 0 10px; flex-wrap:wrap; gap:8px; }
-  .sa-actions .button { font-size:.875rem; min-width:0; width:auto; padding:9px; gap:5px; flex:1 0 auto; }
   .sa-strip { grid-template-columns:1fr; gap:8px; }
   .sa-strip>div { display:grid; grid-template-columns:1fr auto; align-items:baseline; gap:3px 10px; padding-left:10px; }
   .sa-strip dd:first-of-type { font-size:1.0625rem; margin:0; }
@@ -39,7 +31,6 @@
   .sa-tag { max-width:42%; }
 }
 @media(max-width:380px) {
-  .sa-actions svg { display:none; }
   .sa-brief { padding:12px; }
   .sa-brief .button { width:auto; }
 }

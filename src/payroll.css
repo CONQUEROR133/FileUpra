@@ -1,0 +1,193 @@
+/* Payroll uses the same surfaces, spacing and type scale as the overview. */
+#payroll { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#payroll h2 { font-size: 1.125rem; font-weight: 600; letter-spacing: -.016em; line-height: 1.35; }
+#payroll h3 { font-size: 1rem; font-weight: 600; margin: 0; letter-spacing: -.012em; }
+#payroll p { line-height: 1.5; }
+#payroll p a, #payroll summary:hover { color: var(--focus); text-underline-offset: 3px; }
+.pay-head {
+  display: grid; grid-template-columns: minmax(0,1fr) auto 44px; align-items: center;
+  gap: 12px; margin-bottom: 24px;
+}
+.pay-head .context:not(:empty) { margin-top: 4px; }
+[data-payroll-picker] { display: flex; gap: 12px; align-items: center; color: var(--muted); font-size: .875rem; }
+[data-payroll-person] {
+  width: clamp(200px,24vw,324px); text-overflow: ellipsis; font-weight: 550; font-size: 1rem;
+  color: var(--ink); border-color: var(--hairline); border-radius: 8px; padding-inline: 12px;
+}
+[data-payroll-refresh] { display: grid; grid-column: 3; place-items: center; padding: 0; }
+[data-payroll-refresh]:disabled { opacity: .6; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-payroll-refresh]:disabled svg { animation: pay-reload 1s linear infinite; }
+}
+@keyframes pay-reload { to { transform: rotate(360deg); } }
+[data-payroll-status]:not(:empty) { margin-bottom: var(--gap); }
+.pay-empty { padding-block: 48px; text-align: center; }
+.pay-empty p { color: var(--muted); margin: 8px 0 20px; }
+.pay-empty a { display: inline-flex; align-items: center; text-decoration: none; }
+
+.pay-grid {
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  padding-bottom: var(--pad);
+}
+.pay-earned { border-right: 1px solid var(--hairline); padding-right: 32px; }
+.pay-amount { display: block; font-size: clamp(2rem,3.55vw,3rem); letter-spacing: -.05em; font-weight: 600; line-height: 1.2; margin: 14px 0 20px; }
+#payroll dl { display: grid; gap: 12px; margin: 16px 0 0; }
+#payroll dl>div, .pay-metric>div, .pay-estimate>div {
+  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;
+}
+#payroll dt, .pay-earned p, .pay-caption, .pay-info p, .pay-note, .pay-tools p {
+  color: var(--muted); font-size: .875rem;
+}
+#payroll dd { margin: 0; font-size: .9375rem; font-weight: 550; }
+.pay-earned p { margin-top: 8px; }
+.pay-estimate { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+.pay-estimate strong { font-size: 1.25rem; font-weight: 600; letter-spacing: -.02em; }
+.pay-estimate p { margin-top: 4px; }
+.pay-plans { padding-left: 32px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+.pay-metric strong { font-weight: 600; }
+.pay-plans>p { color: var(--muted); font-size: .875rem; margin-bottom: auto; }
+.pay-track { height: 5px; background: var(--hairline); margin-block: 8px; border-radius: 4px; }
+.pay-track i { display: block; height: 100%; background: var(--chart); border-radius: inherit; }
+.pay-metric>div:first-child + .pay-caption { margin-top: 8px; }
+.pay-caption b { color: var(--ink); font-weight: 500; }
+
+#payroll summary {
+  display: flex; align-items: center; gap: 12px; min-height: 48px;
+  list-style: none; cursor: pointer; font-weight: 550; color: var(--focus);
+}
+#payroll summary::-webkit-details-marker { display: none; }
+#payroll summary::before {
+  content: ''; width: 8px; height: 8px; flex: none; border: solid currentColor;
+  border-width: 0 2px 2px 0; transform: rotate(-45deg);
+}
+#payroll details[open]>summary::before { transform: rotate(45deg); }
+.pay-info { border-top: 1px solid var(--hairline); }
+#payroll .pay-info summary { color: var(--muted); font-size: .875rem; }
+.pay-info>div { display: grid; grid-template-columns: minmax(0,5fr) minmax(0,8fr); gap: 12px 64px; padding: 4px 0 var(--pad); }
+#payroll .pay-info dl { margin: 0; align-content: start; }
+.pay-info p+p { margin-top: 8px; }
+.pay-tools { padding-block: 0; }
+#payroll .pay-tools>details>summary { color: var(--ink); padding-block: 12px; min-height: 56px; }
+[data-scenario-person] { color: var(--muted); font-size: .875rem; font-weight: 400; }
+.pay-tools .extra { border: 0; border-top: 1px solid var(--hairline); margin: 0; padding: 0; border-radius: 0; }
+.pay-tools .extra[open] { padding-bottom: 16px; }
+.pay-tools .extra p { margin: 0 0 4px; }
+.pay-tools .extra .numbers { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+.pay-tools .numbers>div { border-radius: 8px; }
+.pay-sliders { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px 32px; margin-top: 16px; }
+.slide { display: grid; grid-template-columns: 1fr auto; align-items: center; font-weight: 550; }
+.slide input { grid-column: 1/-1; width: 100%; margin: 0; padding: 0; accent-color: var(--focus); }
+.slide output { color: var(--focus); }
+
+.pay-team { padding: 0; overflow: clip; }
+.pay-team .row-title { padding: 16px var(--pad); }
+.phase-switch { display: flex; padding: 3px; border-radius: 10px; background: var(--quiet); }
+.phase-switch button {
+  min-height: 38px; min-width: 0; padding: 4px 16px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--muted); font-size: .875rem; font-weight: 550;
+}
+.payroll-table { width: 100%; border-collapse: collapse; text-align: right; font-size: .9375rem; }
+.payroll-table :is(th,td) { padding: 10px 12px; border-top: 1px solid var(--hairline); }
+.payroll-table thead th { background: var(--page); font-size: .8125rem; font-weight: 500; color: var(--muted); }
+.payroll-table th:where(:first-child) { padding-left: var(--pad); text-align: left; }
+.payroll-table :is(th,td):where(:last-child) { padding-right: var(--pad); }
+.payroll-table tbody th { padding-block: 4px; max-width: 260px; }
+.payroll-table .pay-rate small { display: block; font-size: .8125rem; margin-top: 2px; color: var(--muted); }
+.payroll-table :is(.pay-bonus,.pay-actual) { font-weight: 600; }
+.payroll-table [data-employee] {
+  border: 0; padding: 0; text-align: left; background: none;
+  color: var(--focus); font-weight: 500; min-height: 44px; max-width: 100%; overflow-wrap: anywhere;
+}
+.payroll-table tr:has([aria-current=true]) { background: color-mix(in srgb,var(--chart) 6%,var(--paper)); }
+.payroll-table [aria-current=true] { font-weight: 650; }
+.pay-note { padding: 12px var(--pad); border-top: 1px solid var(--hairline); }
+.pay-wages .payroll-table { font-size: .875rem; }
+@media (min-width: 1101px) {
+  .pay-wages :is(th,td):not(:first-child,:last-child) { padding-inline: 8px; }
+}
+.pay-wages thead th { max-width: 105px; }
+@media (hover: hover) {
+  .payroll-table [data-employee]:hover, #payroll summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+  [data-payroll-refresh]:hover, [data-payroll-person]:hover { border-color: var(--rule); }
+  .phase-switch button[aria-pressed=false]:hover { color: var(--ink); }
+}
+@media (max-width: 1100px) {
+  .pay-grid { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); }
+  .pay-earned { padding-right: var(--pad); }
+  .pay-plans { padding-left: var(--pad); }
+  .pay-wages thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .pay-wages :is(table,tbody) { display: block; }
+  .pay-wages tbody tr {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 32px;
+    padding: 4px var(--pad) 16px; border-top: 1px solid var(--hairline);
+  }
+  .pay-wages tbody tr :is(th,td) { border: 0; padding: 0; }
+  .pay-wages tbody th { grid-column: 1/-1; max-width: none; }
+  .pay-wages tbody td { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+  .pay-wages tbody td::before { content: attr(data-label); font-weight: 400; color: var(--muted); text-align: left; }
+}
+@media (max-width: 800px) {
+  .pay-head { grid-template-columns: minmax(0,1fr) 44px; margin-bottom: 16px; }
+  [data-payroll-refresh] { grid-column: 2; grid-row: 1; }
+  [data-payroll-picker] { grid-column: 1/-1; }
+  [data-payroll-person] { flex: 1; }
+  .pay-grid { grid-template-columns: minmax(0,1fr); gap: var(--pad); }
+  .pay-earned { border-right: 0; padding-right: 0; padding-bottom: var(--pad); border-bottom: 1px solid var(--hairline); }
+  .pay-amount { margin: 8px 0 12px; font-size: 2.25rem; }
+  #payroll dl { gap: 8px; margin-top: 12px; }
+  .pay-estimate { margin-top: 12px; padding-top: 12px; }
+  .pay-plans { padding-left: 0; gap: 14px; }
+  .pay-info>div, .pay-sliders { grid-template-columns: minmax(0,1fr); }
+  .payroll-table { font-size: .875rem; }
+  .pay-wages tbody tr { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 700px) {
+  #payroll h2 { font-size: 1.0625rem; }
+  .pay-caption, .pay-earned p { font-size: .8125rem; }
+  .pay-metric>div { gap: 2px 6px; }
+  .pay-track { margin-block: 6px; }
+  #payroll .pay-metric h3, .pay-metric strong { font-size: .9375rem; }
+  #payroll .eg-box>summary { display: grid; grid-template-columns: 8px minmax(0,1fr); gap: 2px 12px; }
+  .eg-box>summary::before { grid-row: 1/3; }
+  [data-scenario-person] { grid-column: 2; }
+  .pay-tools .extra .numbers { gap: 8px; }
+  .pay-tools .numbers small { font-size: .8125rem; }
+  .pay-team .row-title { gap: 12px; }
+  .phase-switch { width: 100%; }
+  .phase-switch button { flex: auto; padding-inline: 4px; min-height: 44px; }
+  .payroll-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .payroll-table, .payroll-table tbody { display: block; }
+  .pay-sales tbody tr {
+    display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: center;
+    gap: 6px; padding: 8px var(--pad) var(--pad); border-top: 1px solid var(--hairline);
+  }
+  .pay-sales tbody tr :is(th,td) { border: 0; padding: 0; text-align: left; }
+  .pay-sales tr:not(:has(.pay-bonus)) th { grid-column: 1/-1; }
+  .pay-sales tbody th { grid-column: 1/3; max-width: none; font-size: .9375rem; }
+  .payroll-table td::before {
+    content: attr(data-label); display: block; font-size: .8125rem;
+    color: var(--muted); font-weight: 400; margin-bottom: 2px;
+  }
+  .pay-sales tbody tr td.pay-bonus { grid-area: 1/3; text-align: right; }
+  .payroll-table .pay-rate small { font-size: .8125rem; }
+  .pay-wages tbody tr td { text-align: right; }
+  .pay-wages tbody tr td::before { max-width: 56%; font-size: .875rem; margin: 0; }
+}
+@media (max-width: 520px) {
+  .pay-sales tbody tr { grid-template-columns: minmax(0,1fr) auto; gap: 6px; }
+  .pay-sales tbody th { grid-column: 1; }
+  .pay-sales tbody tr td.pay-bonus { grid-area: 1/2; }
+  .payroll-table tbody tr .pay-rate {
+    display: grid; grid-column: 1/-1; grid-template-columns: minmax(0,1fr) auto 64px;
+    gap: 4px; text-align: right; align-items: baseline;
+  }
+  .payroll-table .pay-rate::before { text-align: left; }
+  .payroll-table .pay-rate span { grid-column: 2; }
+}
+@media (max-width: 350px) {
+  .pay-amount { font-size: 2rem; }
+  .pay-caption { flex-direction: column; }
+  .payroll-table tbody tr .pay-rate { grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) 54px; }
+  .payroll-table tbody tr .pay-rate :is(span,small) { font-size: .8125rem; }
+  .pay-tools .extra .numbers { grid-template-columns: 1fr; }
+}
