@@ -1,5 +1,5 @@
 import { calculator } from './insights.js'
-import { escapeHtml } from './view-utils.js'
+import { escapeHtml, refreshIcon } from './view-utils.js'
 import { renderEarnings } from './earnings-view.js'
 import './earnings.css'
 import './payroll.css'
@@ -23,7 +23,7 @@ const payColumns = [
   ['forecastBonus', 'Прогноз премии'],
   ['forecast', 'С прогнозом премии'],
 ]
-const format = (number, formatter) => Number.isFinite(number) ? formatter.format(number) : '—'
+const format = (number, formatter) => Number.isFinite(number) ? formatter.format(number).replace(/\s+%$/, '%') : '—'
 const rub = n => format(n, currency)
 const nameOf = row => row.key === 'manager' ? 'Управляющий' : row.name
 const reportLink = '<a href="#report">Загрузите полный отчёт 1С</a>'
@@ -217,11 +217,8 @@ export function renderPayroll(container, { api, dateLabel }) {
         <p class="context" data-payroll-source></p>
       </div>
       <label data-payroll-picker hidden>Сотрудник</label>
-      <button class="button" type="button" data-payroll-refresh aria-label="Обновить расчёт" title="Обновить расчёт">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-          stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-          <path d="M20 5v5h-5M4 19v-5h5M20 10a8.25 8.25 0 0 0-15-2M4 14a8.25 8.25 0 0 0 15 2"/>
-        </svg>
+      <button class="icon-button" type="button" data-payroll-refresh aria-label="Обновить расчёт" title="Обновить расчёт">
+        ${refreshIcon}
       </button>
     </header>
     <p class="status" data-payroll-status role="status"></p>
@@ -248,7 +245,7 @@ export function renderPayroll(container, { api, dateLabel }) {
       output.innerHTML = `<section class="surface pay-empty">
         <h2>Расчёта пока нет</h2>
         <p>Загрузите отчёт 1С с продажами, премиями и оплатой за часы.</p>
-        <a class="button" href="#report">Перейти в «План / факт»</a>
+        <a class="button" href="#report">Перейти в «План и факт»</a>
       </section>`
       return
     }

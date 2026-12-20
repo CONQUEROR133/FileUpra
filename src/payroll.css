@@ -30,7 +30,7 @@
   padding-bottom: var(--pad);
 }
 .pay-earned { border-right: 1px solid var(--hairline); padding-right: 32px; }
-.pay-amount { display: block; font-size: clamp(2rem,3.55vw,3rem); letter-spacing: -.05em; font-weight: 600; line-height: 1.2; margin: 14px 0 20px; }
+.pay-amount { display: block; font-size: clamp(2rem,3.55vw,3rem); letter-spacing: -.025em; font-weight: 600; line-height: 1.2; margin: 12px 0 20px; }
 #payroll dl { display: grid; gap: 12px; margin: 16px 0 0; }
 #payroll dl>div, .pay-metric>div, .pay-estimate>div {
   display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;
@@ -46,7 +46,7 @@
 .pay-plans { padding-left: 32px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
 .pay-metric strong { font-weight: 600; }
 .pay-plans>p { color: var(--muted); font-size: .875rem; margin-bottom: auto; }
-.pay-track { height: 5px; background: var(--hairline); margin-block: 8px; border-radius: 4px; }
+.pay-track { height: 4px; background: var(--hairline); margin-block: 8px; border-radius: 2px; }
 .pay-track i { display: block; height: 100%; background: var(--chart); border-radius: inherit; }
 .pay-metric>div:first-child + .pay-caption { margin-top: 8px; }
 .pay-caption b { color: var(--ink); font-weight: 500; }
@@ -58,7 +58,7 @@
 #payroll summary::-webkit-details-marker { display: none; }
 #payroll summary::before {
   content: ''; width: 8px; height: 8px; flex: none; border: solid currentColor;
-  border-width: 0 2px 2px 0; transform: rotate(-45deg);
+  border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
 }
 #payroll details[open]>summary::before { transform: rotate(45deg); }
 .pay-info { border-top: 1px solid var(--hairline); }
@@ -73,7 +73,7 @@
 .pay-tools .extra[open] { padding-bottom: 16px; }
 .pay-tools .extra p { margin: 0 0 4px; }
 .pay-tools .extra .numbers { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
-.pay-tools .numbers>div { border-radius: 8px; }
+.pay-tools .numbers>div { border-top: 1px solid var(--hairline); padding-block: 12px 4px; }
 .pay-sliders { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px 32px; margin-top: 16px; }
 .slide { display: grid; grid-template-columns: 1fr auto; align-items: center; font-weight: 550; }
 .slide input { grid-column: 1/-1; width: 100%; margin: 0; padding: 0; accent-color: var(--focus); }
@@ -81,11 +81,16 @@
 
 .pay-team { padding: 0; overflow: clip; }
 .pay-team .row-title { padding: 16px var(--pad); }
-.phase-switch { display: flex; padding: 3px; border-radius: 10px; background: var(--quiet); }
+.phase-switch { display: flex; padding: 4px; border-radius: 10px; background: var(--quiet); }
 .phase-switch button {
-  min-height: 38px; min-width: 0; padding: 4px 16px; border: 0; border-radius: 7px;
+  min-height: 36px; min-width: 0; padding: 4px 16px; border: 0; border-radius: 6px;
   background: transparent; color: var(--muted); font-size: .875rem; font-weight: 550;
 }
+.phase-switch [aria-pressed=true] {
+  background: var(--paper); color: var(--ink); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.phase-switch button:focus-visible { outline-offset: 0; }
 .payroll-table { width: 100%; border-collapse: collapse; text-align: right; font-size: .9375rem; }
 .payroll-table :is(th,td) { padding: 10px 12px; border-top: 1px solid var(--hairline); }
 .payroll-table thead th { background: var(--page); font-size: .8125rem; font-weight: 500; color: var(--muted); }
@@ -98,8 +103,9 @@
   border: 0; padding: 0; text-align: left; background: none;
   color: var(--focus); font-weight: 500; min-height: 44px; max-width: 100%; overflow-wrap: anywhere;
 }
-.payroll-table tr:has([aria-current=true]) { background: color-mix(in srgb,var(--chart) 6%,var(--paper)); }
-.payroll-table [aria-current=true] { font-weight: 650; }
+.payroll-table tr:has([aria-current=true]) { background: var(--selected); }
+.payroll-table [aria-current=true] { font-weight: 600; }
+.compact .payroll-table tbody [data-employee] { min-height: 36px; }
 .pay-note { padding: 12px var(--pad); border-top: 1px solid var(--hairline); }
 .pay-wages .payroll-table { font-size: .875rem; }
 @media (min-width: 1101px) {
@@ -136,7 +142,7 @@
   .pay-amount { margin: 8px 0 12px; font-size: 2.25rem; }
   #payroll dl { gap: 8px; margin-top: 12px; }
   .pay-estimate { margin-top: 12px; padding-top: 12px; }
-  .pay-plans { padding-left: 0; gap: 14px; }
+  .pay-plans { padding-left: 0; gap: 12px; }
   .pay-info>div, .pay-sliders { grid-template-columns: minmax(0,1fr); }
   .payroll-table { font-size: .875rem; }
   .pay-wages tbody tr { grid-template-columns: minmax(0,1fr); }
@@ -144,8 +150,8 @@
 @media (max-width: 700px) {
   #payroll h2 { font-size: 1.0625rem; }
   .pay-caption, .pay-earned p { font-size: .8125rem; }
-  .pay-metric>div { gap: 2px 6px; }
-  .pay-track { margin-block: 6px; }
+  .pay-metric>div { gap: 4px 8px; }
+  .pay-track { margin-block: 8px; }
   #payroll .pay-metric h3, .pay-metric strong { font-size: .9375rem; }
   #payroll .eg-box>summary { display: grid; grid-template-columns: 8px minmax(0,1fr); gap: 2px 12px; }
   .eg-box>summary::before { grid-row: 1/3; }

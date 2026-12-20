@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from './view-utils.js'
+import { sheetHeading } from './view-utils.js'
 import { multiplier } from './payroll.js'
 
 const money = v => Number.isFinite(v) ? v.toLocaleString('ru-RU',{maximumFractionDigits:0})+' ₽' : '—'
@@ -6,7 +6,7 @@ const pct = n => Number.isFinite(n) ? n.toLocaleString('ru-RU',{maximumFractionD
 const date = d => new Date(d).toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'})
 const amount = (name,value) => `<div><small>${name}</small><strong>${value}</strong></div>`
 const metrics = {turnover:'Оборот',accessories:'Аксессуары',services:'Сервисы'}
-const difference = (a,b) => [a,b].every(Number.isFinite) ? money(a-b) : '—'
+const difference = (a,b) => [a,b].every(Number.isFinite) ? (a>b?'+':'')+money(a-b) : '—'
 
 export function message(r,daily) {
   const goal = value => !Number.isFinite(value) ? 'нет данных'
@@ -28,17 +28,23 @@ export async function person(dialog, r, name, api) {
   const {plan,fact}=p.metrics.turnover
   const left=e.remaining
   const gap=n=>Number.isFinite(fact)&&Number.isFinite(plan)?Math.max(0,plan*n-fact):null
-  dialog.innerHTML=`<form method="dialog"><button class="button button-quiet">Закрыть</button></form>
-    <h2>${esc(name)}</h2><p>${date(r.reportDate)} · осталось смен ${left??'—'}</p>
-    <div class="numbers">${Object.entries(metrics).map(([k,label])=>{
-      const v=p.metrics[k]
-      return amount(label+' · '+pct(v.plan>0&&Number.isFinite(v.fact)?100*v.fact/v.plan:null),money(v.fact)+' / '+money(v.plan))
-    }).join('')}
-    ${amount('За смену по графику',money(p.shifts && Number.isFinite(fact)?fact/p.shifts:null))}
-    ${amount(p.plannedHours?'За час по графику':'За час по 1С',money(p.hours>0&&Number.isFinite(fact)?fact/p.hours:null))}
-    ${[100,110,120].map(n=>amount('До '+n+'%',money(gap(n/100)))).join('')}</div>
-    <div data-more>Загружаем выплаты…</div>`
+  dialog.innerHTML=`${sheetHeading(name,'person-title')}
+    <p class="personal-meta">Отчёт за ${date(r.reportDate)} · осталось смен\u00a0${left??'—'}</p>
+    <dl class="personal-sales">${Object.entries(metrics).map(([k,label])=>{
+      const v=p.metrics[k]??{}
+      const rate=v.plan>0&&Number.isFinite(v.fact)?100*v.fact/v.plan:null
+      return `<div><dt>${label}</dt><dd>${money(v.fact)} <span>из ${money(v.plan)}</span></dd>
+        <dd>${pct(rate)}</dd></div>`
+    }).join('')}</dl>
+    <div class="personal-pace numbers">
+      ${amount('За смену по графику',money(p.shifts && Number.isFinite(fact)?fact/p.shifts:null))}
+      ${amount(p.plannedHours?'За час по графику':'За час по 1С',money(p.hours>0&&Number.isFinite(fact)?fact/p.hours:null))}
+    </div>
+    <h3>Осталось по обороту</h3>
+    <div class="personal-targets numbers">${[100,110,120].map(n=>amount('До '+n+'%',money(gap(n/100)))).join('')}</div>
+    <div data-more role="status">Загружаем выплаты…</div>`
   dialog.showModal()
+  dialog.scrollTop=0
   const more=dialog.querySelector('[data-more]')
   const prev=new Date(Date.UTC(+r.date.slice(0,4),+r.date.slice(5,7)-2,1)).toISOString().slice(0,7)
   try {
@@ -46,7 +52,7 @@ export async function person(dialog, r, name, api) {
     const row=pay.rows.find(a=>a.name===name)
     const last=h.list.find(a=>a.date.slice(-2)===r.reportDate.slice(-2)&&a.store===r.storeName)?.people.find(a=>a.name===name)
     more.innerHTML=`<div class="numbers">${amount('Премия',money(row?.actual.bonus))}${amount('Прогноз премии',money(row?.forecast.bonus))}</div>
-    <p>Оборот к той же дате прошлого месяца · ${last?difference(fact,last.metrics.turnover.fact):'нет сопоставимого отчёта'}</p>`
+    <p>${last?'Изменение оборота к той же дате прошлого месяца · '+difference(fact,last.metrics.turnover.fact):'За ту же дату прошлого месяца нет отчёта для сравнения.'}</p>`
   } catch {more.textContent='Не удалось загрузить выплаты.'}
 }
 

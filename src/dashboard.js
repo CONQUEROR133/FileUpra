@@ -1,18 +1,37 @@
-import { escapeHtml as esc } from './view-utils.js'
+import { escapeHtml as esc, sheetHeading, closeIcon } from './view-utils.js'
 import { person } from './insights.js'
-import { money, date, pct, stat, overview, bindChart } from './overview.js'
+import { money, date, pct, stat, overview } from './overview.js'
+import { metrics as columns } from './forecast-summary.js'
+import { setupForecast } from './forecast-entry.js'
 import { setupBriefing } from './briefing.js'
 import { storeAnalysis } from './analysis-view.js'
 
 const exact = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'})
 const share = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:4})
-const columns = {turnover:'Оборот',accessories:'Аксессуары',services:'Сервисы'}
 const target = (n,precise=false,monthly=false) => {
   if (!Number.isFinite(n)) return '—'
   const value = precise ? exact.format(Math.abs(n)) : money(Math.abs(n))
   if(n>=0) return value
   return monthly ? `<span class="over">Сверх плана · ${value}</span>`
-    : `<span class="over">План выполнен</span><span class="subline">Расчёт · −${value}</span>`
+    : `<span class="over">Выполнено</span>`
+}
+
+function allocationDetails(r,daily,values) {
+  const breakdown = []
+  function excess(name,goals,precise=false) {
+    for(const [key,value] of Object.entries(goals??{})){
+      if(!(value<0)) continue
+      const label=columns[key]??{turnover120:'Оборот до 120%',base:'Основа',serviceWork:'Услуги',insurance:'Страховки'}[key]
+      if(label)breakdown.push(`${esc(name)} · ${label.toLowerCase()} · −${precise?exact.format(-value):money(-value)}`)
+    }
+  }
+  excess('Магазин',values)
+  if(daily)for(const e of daily.team) excess(e.name,{turnover:e.target},true)
+  else for(const e of r.employees) excess(e.name,e.values)
+  const shifts=daily ? [] : r.employees.filter(e=>e.shiftToday && Number.isFinite(e.share))
+  return (shifts.length ? `<p>Доля личного остатка на сегодня</p><ul>${shifts.map(e=>
+    `<li>${esc(e.name)} · ${share.format(e.share)}</li>`).join('')}</ul>` : '') +
+    (breakdown.length ? `<p>План выполнен. Отрицательные значения по формуле</p><ul>${breakdown.map(row=>`<li>${row}</li>`).join('')}</ul>` : '')
 }
 
 function shiftDetails(r,daily,values) {
@@ -31,14 +50,15 @@ function shiftDetails(r,daily,values) {
     stat('Основа',target(values.base))+stat('Услуги',target(values.serviceWork))+stat('Страховки',target(values.insurance))
     : stat('Оборот до 120%',target(values.turnover120))}</dl>
     <p>${daily?'Сервисы включают услуги и страховки. ':''}${method}</p><p>${coverage}</p>
-    ${daily && Number.isFinite(daily.hourly)?`<p>План на час · ${exact.format(daily.hourly)}</p>`:''}`
+    ${daily && Number.isFinite(daily.hourly)?`<p>План на час · ${exact.format(daily.hourly)}</p>`:''}
+    ${allocationDetails(r,daily,values)}`
 }
 
 function table(title,labels,records) {
   return `<table class="sales-table roster" aria-label="${title}">
     <thead><tr>${labels.map(l=>`<th scope="col">${l}</th>`).join('')}</tr></thead>
     <tbody>${records.map(([name,...cells])=>`<tr><th scope="row">${name}</th>
-      ${cells.map((c,i)=>`<td data-label="${labels[i+1]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+      ${cells.map((c,i)=>`<td data-label="${labels[i+1]}"${c==='—'?' class="no-value"':''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`
 }
 
 function balances({employees,store}) {
@@ -59,8 +79,8 @@ function teamTable(result,daily,onlyActive) {
       ? `<button type="button" class="person-link" data-person="${name}">${name}</button>` : name
     const a = daily?.team.find(t=>t.name===e.name)
     if (daily) return [link,a?.hours??'—',a?.hours===0?'Выходной':target(a?.target,true)]
-    const note = e.share!=null ? (e.shiftToday?share.format(e.share)+' остатка':'Сегодня выходной') : ''
-    return [link+(note?`<span class="subline">${note}</span>`:''),
+    const off = e.shiftToday===false ? '<span class="staff-off">Выходной</span>' : ''
+    return [link+off,
       e.status==='no-shifts'?'Нет смен':e.remaining??'—',...Object.keys(columns).map(k=>target(e.values?.[k]))]
   })
   return table('Цели сотрудников',daily?['Сотрудник','Часы','Оборот']:['Сотрудник','Осталось смен',...Object.values(columns)],rows)
@@ -74,52 +94,72 @@ export function renderGoals(root,api,loggedIn) {
       <div class="context"><span data-store></span><span data-updated></span></div>
     </header>
     <dialog class="sheet sa-brief" data-briefing aria-labelledby="brief-title">
-      <div class="row-title"><h2 id="brief-title">Планёрка</h2>
-        <form method="dialog"><button class="button button-quiet">Закрыть</button></form></div>
+      ${sheetHeading('Планёрка','brief-title')}
       <select aria-label="Текст для команды"><option value="morning">Цели на день</option>
         <option value="short">Только цели магазина и смены</option>
         <option value="now">Итог смены на момент отчёта</option></select>
-      <p data-wait>Для промежуточного итога нужны утренний и дневной отчёты за сегодня.</p>
+      <p data-wait>Промежуточный итог появится после утреннего и дневного отчётов.</p>
       <textarea readonly aria-label="Сообщение для команды" rows="12"></textarea>
       <div class="row-title"><button class="button button-primary" data-copy-brief>Скопировать текст</button>
         <span role="status"></span></div>
     </dialog>
     <p data-status role="status"></p>
-    <section class="surface" data-summary aria-label="Выполнение плана за месяц" hidden></section>
-    <section class="surface" data-day aria-labelledby="shift-heading" hidden>
-      <div class="row-title"><h2 id="shift-heading"></h2>
+    <section class="surface sales-panel" data-summary aria-labelledby="shift-heading" hidden>
+      <div class="row-title sales-method" data-method-row>
+        <h2 id="shift-heading">Цели магазина</h2>
         <select data-method aria-label="Способ расчёта целей смены" hidden>
           <option value="hours">По часам · Excel</option><option value="personal">Личные остатки</option>
         </select>
       </div>
-      <p class="hint" data-source></p>
       <p class="warning" data-stale hidden></p>
-      <dl class="shift-targets" data-metrics></dl>
-      <details><summary>Как рассчитаны цели</summary><div class="fold-content" data-formula></div></details>
+      <div data-day></div>
+      <div class="sales-folds">
+        <details data-calculation><summary>Расчёт целей</summary>
+          <div class="fold-content"><p data-source></p><div data-formula></div></div>
+        </details>
+        <div class="month-analysis" data-analysis></div>
+      </div>
     </section>
+    <dialog class="sales-dialog" data-forecast-dialog aria-labelledby="sales-detail-title">
+      <form class="sales-dialog-head" method="dialog">
+        <h2 id="sales-detail-title"></h2>
+        <button type="submit" class="sales-close" aria-label="Закрыть прогноз" autofocus>
+          ${closeIcon}
+        </button>
+      </form>
+      <p class="sales-notice" data-forecast-status role="status" hidden></p>
+      <div id="forecast"></div>
+    </dialog>
     <section class="surface" data-staff aria-labelledby="staff-targets" hidden>
       <div class="row-title"><h2 id="staff-targets">Цели сотрудников</h2>
         <label class="shift-filter"><input type="checkbox" data-on-shift>Только в смене</label></div>
       <div data-team></div>
       <details data-balances hidden><summary>Остатки до плана за месяц</summary><div data-balance-list></div></details>
     </section>
-    <dialog class="sheet" data-person-dialog aria-label="Показатели сотрудника"></dialog>`
+    <dialog class="sheet personal" data-person-dialog aria-labelledby="person-title"></dialog>`
   const get = selector=>root.querySelector(selector)
   const filter=get('[data-on-shift]'), method=get('[data-method]'), info=get('[data-status]')
   const team=get('[data-team]'), summary=get('[data-summary]')
   let data, requestId=0, refreshing=false
-  bindChart(summary)
+  const sales=get('[data-day]')
+  const forecast=setupForecast(root,()=>data)
   const plan=()=>method.value==='hours' ? data.daily : null
 
   const updateBriefing=setupBriefing(root,()=>data,plan)
   function drawTeam() {
     const focused = team.contains(document.activeElement) && document.activeElement.dataset.person
+    team.classList.toggle('by-hours',Boolean(plan()))
     team.innerHTML=teamTable(data,plan(),filter.checked)
     if(focused) [...team.querySelectorAll('button')].find(b=>b.dataset.person===focused)?.focus({preventScroll:true})
   }
   function drawShift() {
     const daily=plan()
     const values=daily?.values??data.store?.values
+    const focused=sales.contains(document.activeElement) && document.activeElement.dataset.forecast
+    sales.innerHTML=data.summary ? overview(data,values) : ''
+    if (focused) sales.querySelector('[data-forecast="'+focused+'"]')?.focus({preventScroll:true})
+    get('[data-calculation]').hidden=!values
+    get('[data-stale]').hidden=true
     if(values){
       get('#shift-heading').textContent='Цели на '+date(data.date,'long')
       get('[data-source]').textContent=daily
@@ -128,7 +168,6 @@ export function renderGoals(root,api,loggedIn) {
       const stale=get('[data-stale]')
       stale.hidden=!daily || daily.usedDays>=Number(data.date.slice(-2))-1
       stale.textContent=stale.hidden?'':'Цели предварительные. Не учтены продажи за вчера.'
-      get('[data-metrics]').innerHTML=Object.entries(columns).map(([k,label])=>stat(label,target(values[k]))).join('')
       get('[data-formula]').innerHTML=shiftDetails(data,daily,values)
     }
     drawTeam()
@@ -137,30 +176,33 @@ export function renderGoals(root,api,loggedIn) {
     get('[data-store]').textContent=data.storeName||'Магазин'
     get('[data-updated]').textContent=data.updatedAt?'Обновлено '+new Date(data.updatedAt).toLocaleString('ru-RU',
       {timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' МСК':''
-    get('[data-open-brief]').hidden=get('[data-day]').hidden=!data.store
+    get('[data-open-brief]').hidden=!data.store
+    get('[data-method-row]').classList.toggle('visually-hidden',!data.daily)
     method.hidden=!data.daily
     if (!data.daily) method.value='hours'
     summary.hidden=!data.summary
-    const open=new Set([...summary.querySelectorAll('details[open]')].map(d=>d.dataset.fold))
-    const focused=summary.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.fold
-    const analysis=data.summary && storeAnalysis(data)
-    summary.innerHTML=data.summary ? overview(data)+(analysis?`<div class="month-analysis">${analysis}</div>`:'') : ''
-    for (const fold of summary.querySelectorAll('details')) {
-      fold.open=open.has(fold.dataset.fold)
-      if (focused===fold.dataset.fold) fold.querySelector('summary').focus({preventScroll:true})
+    const analysis=get('[data-analysis]')
+    const expanded=analysis.querySelector('details')?.open
+    const focused=analysis.contains(document.activeElement)
+    analysis.innerHTML=data.summary ? storeAnalysis(data) : ''
+    const fold=analysis.querySelector('details')
+    if(fold) {
+      fold.open=Boolean(expanded)
+      if(focused) fold.querySelector('summary').focus({preventScroll:true})
     }
     updateBriefing()
     get('[data-staff]').hidden=!data.reportDate
     get('[data-balances]').hidden=!data.balances
     get('[data-balance-list]').innerHTML=data.balances?balances(data.balances):''
     drawShift()
+    forecast.update()
   }
   function status(html) {
     if(info.dataset.message===html) return
     info.dataset.message=html
     info.innerHTML=html
   }
-  async function refresh(background=false) {
+  async function refresh(background=false, openTurnover=false) {
     if(background && refreshing) return
     const id=++requestId
     refreshing=true
@@ -169,21 +211,26 @@ export function renderGoals(root,api,loggedIn) {
     try {
       const result=await api('/goals',{signal:AbortSignal.timeout(15000)})
       if(id!==requestId) return
+      forecast.setOutdated(false)
       if(JSON.stringify(data)!==JSON.stringify(result)){
         data=result
         draw()
       }
+      if(openTurnover && !root.hidden) forecast.open('turnover')
       if(!data.reportDate || !data.store) {
         const reason=data.reportDate?'В отчёте нет строки «Итого». Вставьте отчёт вместе с итогами магазина.':'За этот месяц пока нет данных. Добавьте отчёт из 1С вместе со строкой «Итого».'
         status(`<div class="empty-report"><p>${reason}</p><a class="button button-primary" href="#report">Добавить отчёт</a></div>`)
       } else {
         const warnings=[]
-        if(data.summary?.stale) warnings.push('Отчёт старше одного дня. Проверьте дату показателей в разделе «План / факт».')
+        if(data.summary?.stale) warnings.push('Отчёт старше одного дня. Проверьте дату отчёта в разделе «План и факт».')
         if(data.dayOne) warnings.push('В первый день месяца формула Excel не рассчитывает цели продавцов.')
         status(warnings.join(' '))
       }
     } catch(error) {
-      if(id===requestId) status(esc(error.message)+(data?' Показаны последние загруженные данные.':''))
+      if(id===requestId) {
+        forecast.setOutdated(true)
+        status(esc(error.message)+(data?' Показаны последние загруженные данные.':''))
+      }
     } finally {
       if(id===requestId) {
         refreshing=false

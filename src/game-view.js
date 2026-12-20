@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from './view-utils.js'
+import { escapeHtml as esc, sheetHeading } from './view-utils.js'
 import { money, pct, date } from './overview.js'
 
 const stages=[
@@ -14,7 +14,7 @@ const bar=(n,max)=>`<div class="gm-meter" aria-hidden="true"><i style="--fill:${
 const earned=p=>p.badges.filter(b=>b.earned)
 const awardIcons=(p)=>p.badges.map((b,i)=>`<button type="button" class="gm-badge" data-badge="${i}">
   <canvas width="160" height="160" aria-hidden="true"></canvas>
-  <span>${b.title}</span><small>${b.earned?'✓ Получено':'Закрыто'}</small></button>`).join('')
+  <span>${b.title}</span><small>${b.earned?'Получено':'Закрыто'}</small></button>`).join('')
 
 function progress(row,event=false){
   const {title,goal,unit,xp}=row
@@ -23,7 +23,7 @@ function progress(row,event=false){
   const measured=valid(n)&&goal>0
   const unitTitle=['₽','%'].includes(unit)?'':' '+unit
   return `<div class="gm-task ${done?'gm-done':''}">
-    <div><b>${done?'✓ ':''}${title}</b>${event?'':`<strong>${done?'+':''}${xp} XP</strong>`}</div>
+    <div><b>${title}</b>${event?'':`<strong>${done?'+':''}${xp} XP</strong>`}</div>
     ${event?`<small>${row.hint}</small>`:''}
     ${measured?bar(n,goal):''}
     <span>${measured?`${value(n,unit)} из ${value(goal,unit)}${unitTitle}`:goal>0?
@@ -72,7 +72,7 @@ function gameBody(p,data) {
     <div><small>Успешные смены подряд</small><b>${p.streak}</b><small>Лучшая серия · ${p.best}</small></div>
     <div><small>Награды месяца</small><b>${earned(p).length} из ${p.badges.length}</b><small>По 200 XP за награду</small></div>
   </div>
-  ${p.unknown?`<p class="gm-missing">Прошлых смен без подтверждённого результата · ${p.unknown}. Через них серию подтвердить нельзя.</p>`:''}
+  ${p.unknown?`<p class="gm-missing">Смен без результата · ${p.unknown}. Для продолжения серии нужны отчёты за эти смены.</p>`:''}
   <div class="gm-grid">${shift(p,data)}${impact(p,data)}</div>
   <article class="gm-card"><div class="row-title"><h2>Витрина наград</h2><span>Нажмите на медаль, чтобы рассмотреть её</span></div>
     <div class="gm-badges">${awardIcons(p)}</div></article>`
@@ -84,9 +84,9 @@ function team(data,level){
     <div class="gm-copy">
       <span class="gm-eyebrow">Маяк Архангельска</span>
       <div class="gm-total">${valid(data.rate)?pct(Math.min(data.rate,120)):'—'}</div>
-      <div>Шкала маяка · до 120% плана</div>
+      <span class="gm-scale">от плана магазина · шкала до 120%</span>
       ${bar(data.rate,120)}
-      <div class="gm-amount">Факт ${money(data.fact)}${data.rate>120?' ('+pct(data.rate)+')':''} · план ${money(data.plan)}</div>
+      <div class="gm-amount">Продано на ${money(data.fact)}${data.rate>120?' ('+pct(data.rate)+')':''} · план ${money(data.plan)}</div>
       <div class="gm-unlock">${!valid(data.rate)?'Для расчёта нужен оборот магазина':next?`До этапа «${next[1]}» · ${money(Math.ceil(data.plan*next[0]/100-data.fact))}`:'Открыты все этапы'}</div>
     </div>
     <div class="gm-island"><canvas tabindex="0" aria-label="Маяк. Поворачивайте пальцем или стрелками влево и вправо"></canvas>
@@ -98,7 +98,7 @@ function team(data,level){
   </div>
   <details data-gm-events><summary>Командные события · ${data.events.length}</summary>
     <div class="gm-events">${data.events.map(e=>progress(e,true)).join('')}</div>
-    <p>Показатели на момент загрузки. Для событий за день, неделю и выходные нужны отчёты с начала периода. Итог может измениться при возвратах.</p>
+    <p>Для событий за день, неделю и выходные нужны отчёты с начала периода. Возвраты могут изменить результат.</p>
   </details>`
 }
 
@@ -114,7 +114,7 @@ export function renderGame(root,api,scenario) {
   let motion=localStorage.getItem('upra-game-motion')!=='off'&&!reduced.matches
   let data,chosen,id=0,scene,stop,stage,preview,toastTimer,spinning
   root.innerHTML=`<header class="row-title"><div><h1 class="section-heading" id="game-title">Большая игра</h1>
-    <p data-game-date></p></div><button type="button" class="button button-quiet" data-motion></button></header>
+    <p data-game-date></p></div><button type="button" class="preference" role="switch" data-motion>Анимация</button></header>
     <p data-game-status role="status"></p><div data-game-content hidden>
       <section class="gm-team gm-card" aria-label="Команда магазина"></section>
       <div class="gm-choose row-title"><label>Продавец <select data-player></select></label>
@@ -122,8 +122,7 @@ export function renderGame(root,api,scenario) {
       <div data-player-card></div>${rules}</div>
     <div role="status" class="gm-toast" hidden></div>
     <dialog class="sheet gm-prize" aria-labelledby="award-name">
-      <form method="dialog"><button class="button button-quiet">Закрыть</button></form>
-      <h2 id="award-name"></h2>
+      ${sheetHeading('Награда','award-name')}
       <canvas tabindex="0" aria-label="Медаль. Поворачивайте пальцем или стрелками" width="480" height="480"></canvas>
       <strong></strong><p></p><small>Проведите пальцем или нажмите ← →</small>
     </dialog>`
@@ -132,7 +131,7 @@ export function renderGame(root,api,scenario) {
   const current=()=>data.members.find(p=>p.key===chosen)
   function applyMotion() {
     root.classList.toggle('gm-still',!motion)
-    get('[data-motion]').textContent=motion?'Остановить анимацию':'Включить анимацию'
+    get('[data-motion]').setAttribute('aria-checked',String(motion))
   }
   applyMotion()
   function showStage(n) {
@@ -203,7 +202,7 @@ export function renderGame(root,api,scenario) {
     if(!current())chosen=(data.members.find(p=>p.hours>0)??data.members[0]).key
     const p=current()
     get('[data-game-content]').hidden=false
-    get('[data-game-date]').textContent=time(data.updatedAt)+' МСК · '+data.store
+    get('[data-game-date]').textContent=data.store+' · '+time(data.updatedAt)+' МСК'
     stage=stages.findLastIndex(([rate])=>rate<=(data.rate??0))
     stage=Math.max(0,stage)
     get('.gm-team').innerHTML=team(data,stage)
@@ -233,19 +232,21 @@ export function renderGame(root,api,scenario) {
       if(id!==request)return
       scene=art
       if(result.empty || !result.members.length){
+        status.classList.remove('gm-stale')
         stop?.();data=null
         get('[data-game-content]').hidden=true
         get('[data-game-date]').textContent=''
         status.innerHTML='Для игры нужен <a href="#report">отчёт Архангельска за текущий месяц</a>.'
         return
       }
-      status.textContent=[result.reportDate!==result.date?'Сегодня нет загрузки. Месячные суммы по последнему отчёту.':'',
+      status.classList.toggle('gm-stale',result.reportDate!==result.date&&!result.discrepancy)
+      status.textContent=[result.reportDate!==result.date?'Сегодня отчёта ещё нет. Показаны последние данные.':'',
         result.discrepancy?'Чеки не прошли сверку. Маяк показывает «Итого» 1С. Проверьте раздел «Качество продаж» в обзоре.':''].filter(Boolean).join(' ')
       if(JSON.stringify(data)!==JSON.stringify(result)) {
         if(dialog.open)dialog.close()
         draw(result)
       }
-    } catch(e){if(id===request)status.textContent=e.message+(data?' Показаны последние загруженные данные.':'')}
+    } catch(e){if(id===request){status.classList.remove('gm-stale');status.textContent=e.message+(data?' Показаны последние загруженные данные.':'')}}
   }
   setInterval(()=>{if(!root.hidden&&!document.hidden&&document.querySelector('[data-logout]').hidden===false)void refresh()},20000)
   return refresh

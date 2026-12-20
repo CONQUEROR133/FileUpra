@@ -1,3 +1,4 @@
+import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { scheduleOcrAssets } from './scripts/schedule-ocr-assets.js'
@@ -19,7 +20,7 @@ export default defineConfig(({ mode }) => {
     base: './',
     define: { __FILEUPRA_CLIENT_RELEASE__: JSON.stringify(releaseLabel(release)) },
     server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/browser-access.json', '**/*.sqlite*'] }, watch: { ignored: ['**/.data/**'] } },
-    plugins: [{
+    plugins: [react(), {
       name: 'fileupra-release',
       generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'release.json', source: JSON.stringify(release) })
@@ -35,8 +36,19 @@ export default defineConfig(({ mode }) => {
       workbox: {
         skipWaiting: true, clientsClaim: true,
         globPatterns: ['**/*.{html,js,css,png,webmanifest}'],
-        globIgnores: ['ocr/**'],
+        // A visit to the overview alone should not fetch the React simulator.
+        globIgnores: ['ocr/**', 'assets/forecast-view-*.{css,js}'],
         runtimeCaching: [{
+          urlPattern: ({ url, sameOrigin }) => sameOrigin &&
+            url.href.startsWith(new URL('assets/forecast-view-', self.registration.scope).href) &&
+            /\.(js|css)$/.test(url.pathname),
+          handler: 'CacheFirst',
+          options: {
+            cacheName: 'fileupra-forecast',
+            cacheableResponse: { statuses: [200] },
+            expiration: { maxEntries: 4, purgeOnQuotaError: true },
+          },
+        }, {
           urlPattern: ({ url, sameOrigin }) => sameOrigin && url.href.startsWith(new URL('ocr/', self.registration.scope).href),
           handler: 'CacheFirst',
           options: {

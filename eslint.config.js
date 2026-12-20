@@ -1,9 +1,20 @@
+import reactHooks from 'eslint-plugin-react-hooks'
 import js from '@eslint/js'
 import globals from 'globals'
 
 export default [
   { ignores: ['dist/**', 'dist-server/**', '.pnpm-store/**', 'coverage/**', '.data/**'] },
   js.configs.recommended,
+  {
+    files: ['src/**/*.jsx'],
+    plugins: { 'react-hooks': reactHooks },
+    languageOptions: { parserOptions: {ecmaFeatures: {jsx: true}}, globals: globals.browser },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
+      'no-unused-vars': ['error', {varsIgnorePattern: '^[A-Z]'}],
+    },
+  },
   {
     files: ['src/**/*.js'],
     languageOptions: {

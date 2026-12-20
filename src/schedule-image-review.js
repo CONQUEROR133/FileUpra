@@ -30,8 +30,8 @@ function knownName(text, names) {
 function showTable(rows, names, dayCount) {
   const header = Array.from({ length: dayCount }, (_, i) => `<th scope="col">${i + 1}</th>`).join('')
   return `<datalist id="image-roster">${names.map(name => `<option value="${escapeHtml(name)}"></option>`).join('')}</datalist>
-    <div class="table-wrap image-table-wrap"><table class="data-table schedule-table image-review-table">
-      <thead><tr><th scope="col" class="schedule-person">Включить / сотрудник</th><th scope="col">Часов</th><th scope="col">На снимке</th>${header}</tr></thead>
+    <div class="table-wrap image-table-wrap" tabindex="0" role="region" aria-label="Распознанные смены"><table class="data-table schedule-table image-review-table">
+      <thead><tr><th scope="col" class="schedule-person">Сотрудник</th><th scope="col">Часов</th><th scope="col">На снимке</th>${header}</tr></thead>
       <tbody>${rows.map((row, i) => `<tr data-image-row="${i}">
         <td class="schedule-person"><label class="image-name"><input type="checkbox" data-include aria-label="Включить строку ${i + 1}" ${row.include ? 'checked' : ''}>
         <input data-name list="image-roster" aria-label="ФИО, строка ${i + 1}" placeholder="Введите ФИО" value="${escapeHtml(row.name)}"></label></td>
@@ -94,7 +94,7 @@ export async function reviewScheduleImage(file, month, names) {
   dialog.setAttribute('aria-labelledby', 'image-title')
   const monthLabel = monthFormat.format(new Date(`${month}-01T00:00:00Z`))
   dialog.innerHTML = `<form>
-    <h3 id="image-title">График со скриншота · ${monthLabel}</h3>
+    <h2 id="image-title">График со скриншота · ${monthLabel}</h2>
     <p data-preview-help>Распознаём сотрудников и смены…</p>
     <details><summary>Исходный скриншот</summary><div class="table-wrap"><img alt="Загруженный график смен"></div></details>
     <div data-review></div><p role="status" data-image-status></p>

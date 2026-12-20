@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createApi } from '../server/api.js'
 import { progressSummary, tradingFraction } from '../src/model.js'
-import { overview, series } from '../src/overview.js'
+import { overview } from '../src/overview.js'
+import { series } from '../src/forecast-model.js'
 
 const date = '2026-12-12'
 const snapshot = (time, revision = 1, day = date) => ({
@@ -92,6 +93,10 @@ test('Повторная вставка меняет факт, прогноз и
     row[2]='Продавец'
     row[5]='100000'
     row[6]=String(fact)
+    row[13]='8000'
+    row[14]=String(fact/10)
+    row[17]='5000'
+    row[18]=String(fact/20)
     const text=[row,['Итого','','',...row.slice(3)]].map(r=>r.join('\t')).join('\n')
     await request('report',{date,revision,text})
     return request('goals')
@@ -129,6 +134,8 @@ test('Повторная вставка меняет факт, прогноз и
   expect(noon.balances.store.turnover).toBe(77000)
   expect(noon.balances.employees[0].values.turnover).toBe(77000)
   expect(noon.summary.fact).toBe(23000)
+  // Revisions of the same day's report must not create additional chart points.
+  expect(noon.trend).toEqual([{date,fact:23000,accessories:2300,services:1150}])
   expect(noon.summary.weighted).toBeCloseTo(23/noon.summary.share)
   await stop()
   vi.setSystemTime(new Date(date+'T16:00:00Z'))

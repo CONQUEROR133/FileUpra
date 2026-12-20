@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from './view-utils.js'
+import { escapeHtml as esc, sheetHeading } from './view-utils.js'
 const stamp=v=>new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})
 
 export function security(api,reset,enter){
@@ -22,27 +22,43 @@ export function security(api,reset,enter){
     }
   }
   const dialog=document.createElement('dialog')
-  dialog.className='sheet'
+  dialog.className='sheet preferences'
+  dialog.setAttribute('aria-labelledby','settings-title')
   document.body.append(dialog)
   const button=document.querySelector('[data-settings]')
   button.onclick=async()=>{
-    dialog.innerHTML=`<form method="dialog"><button class="button button-quiet">Закрыть</button></form>
-    <h2>Настройки</h2><button class="button button-quiet" data-theme>Сменить тему</button>
-    <button class="button button-quiet" data-density>Компактный вид</button>
-    <div data-devices></div>`
+    dialog.innerHTML=`${sheetHeading('Настройки','settings-title')}
+      <button class="preference" type="button" role="switch" data-theme>Тёмная тема</button>
+      <button class="preference" type="button" role="switch" data-density>Компактный вид</button>
+      <div data-devices><p role="status">Загружаем список устройств…</p></div>`
     dialog.showModal()
+    dialog.scrollTop=0
     for(const [key,selector] of [['night','theme'],['compact','density']]){
-      dialog.querySelector('[data-'+selector+']').onclick=()=>localStorage.setItem('upra-'+key,String(document.documentElement.classList.toggle(key)))
+      const control=dialog.querySelector('[data-'+selector+']')
+      const classes=document.documentElement.classList
+      control.setAttribute('aria-checked',String(classes.contains(key)))
+      control.onclick=()=>{
+        const active=String(classes.toggle(key))
+        control.setAttribute('aria-checked',active)
+        localStorage.setItem('upra-'+key,active)
+      }
     }
     const el=dialog.querySelector('[data-devices]')
     try {
       const {devices,events,keys}=await api('/access')
-      el.innerHTML=`<h3>Активные сеансы</h3>${devices.map(d=>`<p>${esc(d.device)} · ${stamp(d.at)} ${d.current?' · этот сеанс':''}</p>`).join('')}
-      <button class="button button-quiet" data-all>Завершить все сеансы</button>
-      <h3>Ключи устройства · ${keys.length}</h3>
-      ${supported?'<button class="button button-quiet" data-addkey>Добавить ключ для входа</button>':'Для регистрации откройте Pages в браузере с поддержкой ключей доступа.'}
-      ${keys.length?'<button class="button button-quiet" data-clear>Удалить ключи и выйти везде</button>':''}
-      <h3>Последние события · МСК</h3>${events.map(e=>`<p>${stamp(e.at)} · ${esc(e.device)} · ${esc(e.action)}</p>`).join('')}`
+      const session=d=>`<li><span>${esc(d.device)}${d.current?' · этот сеанс':''}</span><time>${stamp(d.at)}</time></li>`
+      const active=devices.filter(d=>d.current)
+      const other=devices.filter(d=>!d.current)
+      el.innerHTML=`<section><h3>Активные сеансы · МСК <span>${devices.length}</span></h3>
+        ${active.length?`<ul>${active.map(session).join('')}</ul>`:''}
+        ${other.length?`<details><summary>Другие сеансы · ${other.length}</summary><ul>${other.map(session).join('')}</ul></details>`:''}
+        <button type="button" data-all>Завершить все сеансы</button></section>
+        <section><h3>Ключи устройства <span>${keys.length}</span></h3>
+        ${supported?'<button type="button" data-addkey>Добавить ключ для входа</button>':'<p>Для добавления ключа откройте УПРА по HTTPS в браузере с поддержкой ключей доступа.</p>'}
+        ${keys.length?'<button type="button" data-clear>Удалить ключи и выйти везде</button>':''}</section>
+        <details><summary>Последние события · МСК</summary>
+          ${events.length?`<ul>${events.map(e=>`<li><span>${esc(e.action)} · ${esc(e.device)}</span><time>${stamp(e.at)}</time></li>`).join('')}</ul>`:'<p>Событий пока нет</p>'}
+        </details>`
       el.onclick=async e=>{
         if(e.target.tagName!=='BUTTON')return
         try{

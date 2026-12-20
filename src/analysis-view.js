@@ -26,7 +26,7 @@ function riskView(totals,summary,quality) {
   const rows=monthlyPace(totals,summary.share)
   const count=rows.filter(x=>x.state==='behind').length
   const label=count?'Ниже темпа · '+count:rows.some(x=>x.state==='missing')?'Не все данные':'Без отставания'
-  return `<details data-fold="pace"><summary>Темп и качество продаж ${count?`<span class="sa-tag sa-down">${label}</span>`:''}</summary>
+  return `<details data-fold="pace"><summary>Темп и чеки</summary>
     <div class="fold-content"><h3>Темп до конца месяца · ${label}</h3>
     ${summary.workbook?`<p class="sa-note">Прогноз по дневным планам. Учтены дни по ${summary.workbook.day} декабря включительно</p>
     <dl class="sa-strip">${Object.entries({...salesKeys,base:'Основной товар',serviceWork:'Услуги',insurance:'Страховки'}).map(([k,label])=>{

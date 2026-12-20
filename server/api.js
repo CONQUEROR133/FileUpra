@@ -276,7 +276,12 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
           summary: progressSummary(report,date,schedule,pulse.fraction,calendar),
           trend: db.prepare(`SELECT *
             FROM report WHERE date BETWEEN ? AND ? AND json_extract(payload,'$.store') = ?
-            ORDER BY date`).all(month+'-01',date,report?.store ?? '').map(row=>({date:row.date,fact:readReport(row).totals?.turnover?.fact})),
+            ORDER BY date`).all(month+'-01',date,report?.store ?? '').map(row=>{
+              // Current revision per date. A chart needs store totals, not the employee archive.
+              const totals = readReport(row).totals
+              return { date:row.date, fact:totals?.turnover?.fact,
+                accessories:totals?.accessories?.fact, services:totals?.services?.fact }
+            }),
         })
       } else if (action === 'GET /api/payroll') {
         const date = today()

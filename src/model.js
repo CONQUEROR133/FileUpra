@@ -382,7 +382,11 @@ function workbookForecast(report, calendar) {
       if(i<=end) sums[k]+=daily[k]
       actual[k]+=salesDays[i][k]
     }
-    if(i<=end) trend.push({plan:sums.turnover,fact:actual.turnover})
+    if(i<=end) trend.push({
+      plan:sums.turnover, fact:actual.turnover,
+      accessories:actual.accessories, services:actual.services,
+      accessoriesPlan:sums.accessories, servicesPlan:sums.services,
+    })
   }
   const projections=amountsByKey(k=>{
     const goal=targets[k], toDate=sums[k]

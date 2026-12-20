@@ -2,7 +2,7 @@ import {test, expect} from 'vitest'
 import {dailyPlan,parseReport,progressSummary,reconcileReport} from '../src/model.js'
 import {receiptOpening} from '../src/pulse.js'
 import {receiptStatus,qualityView} from '../src/analysis-view.js'
-import {series} from '../src/overview.js'
+import {series} from '../src/forecast-model.js'
 
 const date='2026-12-02'
 const config={month:'2026-12',plan:100000,rates:{accessories:.1,serviceWork:.04,insurance:.01},days:[]}
@@ -58,6 +58,9 @@ test('Прогноз 1220 учитывает полные планы до пос
   expect(summary.projected).toBeCloseTo(1200.5*100000/target,8)
   expect(summary.workbook.projections.base.projected).toBeCloseTo(85000*1000.5/(86000*first+84200*second),8)
   expect(series({summary,reportDate:date,trend:[]})[1].plan).toBeCloseTo(target,8)
+  expect(series({summary,reportDate:date,trend:[]},'accessories').slice(0,2).map(p=>p.fact)).toEqual([100,100])
+  expect(summary.workbook.trend[1].accessoriesPlan).toBeCloseTo(10000*first+9900*second,8)
+  expect(summary.workbook.trend[1].services).toBe(100)
   const next=progressSummary(reconcileReport({...source(),totals:report.totals,date:'2026-12-03'}),date,null,1,config)
   expect(next.workbook.day).toBe(2)
   expect(next.projected).toBe(summary.projected)

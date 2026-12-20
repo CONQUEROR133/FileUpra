@@ -23,7 +23,7 @@ function ladder(model,base) {
       <strong>${step}%</strong><span>${rub(scenario.left.turnover)}</span><b>${rub(scenario.pay)}</b></button>`)
   }
   if(!rows.length)return ''
-  return `<p>Аксессуары и сервисы выполнены минимум на 100%. Нажмите на строку, чтобы подставить продажи.</p>
+  return `<p>План по аксессуарам и сервисам выполнен минимум на 100%. Нажмите на строку, чтобы подставить суммы продаж.</p>
     <div class="eg-steps"><div><span>Оборот</span><span>Осталось</span><span>Зарплата</span></div>${rows.join('')}</div>`
 }
 
@@ -59,17 +59,17 @@ function template(m) {
     <button type="button" data-clear>Сбросить</button></div>
     <p>${source}${calendar}. Сценарий не меняет отчёт.</p>
     <div class="eg-fields">
-      <label>Желаемая зарплата за месяц, ₽${input('goal','Желаемая зарплата','Например, 100 000')}</label>
+      <label>Желаемая зарплата за месяц, ₽${input('goal','Желаемая зарплата','Например, 100 000')}</label>
       <details class="eg-base" ${m.base===null?'open':''}>
         <summary>Часы и доплаты · <span data-base-value></span></summary>
-        <label>Часы и доплаты за весь месяц, ₽${input('base','Оплата за месяц без премии','Например, 35 000')}</label>
+        <label>Часы и доплаты за весь месяц, ₽${input('base','Оплата за месяц без премии','Например, 35 000')}</label>
         <p>Сложите оплату смен и доплаты за месяц. Например, 160\u00a0ч × 250\u00a0₽ + 2\u00a0000\u00a0₽ = 42\u00a0000\u00a0₽.</p>
         <p data-base-hint></p>
       </details>
     </div>
     <div class="eg-result" role="status" aria-live="polite" aria-atomic="true"></div>
     <details class="eg-manual"><summary>Изменить продажи вручную</summary>
-    <p>Введите продажи за весь месяц, включая уже сделанные. Аксессуары и сервисы входят в оборот.</p>
+    <p>Укажите суммы за месяц с учётом уже совершённых продаж. Аксессуары и сервисы входят в оборот.</p>
     <div class="eg-goals">${keys.map(k=>`<div class="eg-goal">
       <div><strong>${labels[k]}</strong><span>План ${rub(m.plan[k])} · Факт ${rub(m.fact[k])}</span></div>
       <label>За месяц, ₽${input(k,labels[k]+' за месяц')}</label>

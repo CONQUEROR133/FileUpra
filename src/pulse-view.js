@@ -58,7 +58,7 @@ function content(p,byHours) {
 }
 
 const notices={
-  stale:'Сегодня ещё нет отчёта. Нужны утренние показатели и следующая загрузка 1С.',
+  stale:'Для расчёта темпа загрузите утренний и дневной отчёты из 1С.',
   'no-opening':'Нет утреннего отчёта до 11:00 МСК. Загрузите полный отчёт за месяц с датами чеков и строкой «Итого».',
   incomplete:'Для расчёта нужна строка «Итого» с оборотом.',
   opening:'Утренний отчёт принят. После следующей загрузки в рабочее время здесь появятся продажи за смену.',
@@ -72,9 +72,9 @@ export function drawPulse(root,p,byHours,compact=false) {
   const ready=p.state==='ready'
   if(!details().length && !compact)opened.add('main')
   const short=ready?`${p.asOf} МСК · ${!p.fromReceipts&&p.store.actual.turnover===0?'Оборот без изменений':'Оборот '+money(p.store.actual.turnover)}`
-    : p.state==='opening'?`${p.start} МСК · Ждём обновления`:'Недостаточно данных'
+    : p.state==='opening'?`${p.start} МСК · Ждём обновления`:p.state==='stale'?'Нет отчёта за сегодня':'Недостаточно данных'
   root.innerHTML=`<details class="sp-shell" data-sp="main">
-    <summary><span class="sp-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M1 12h6l3-9 4 18 3-9h6"/></svg>Пульс смены</span>
+    <summary><span class="sp-title">Пульс смены</span>
       <span class="sp-time">${short}</span></summary>
     ${ready?content(p,byHours):`<p class="sp-wait">${notices[p.state]}</p>`}
   </details>`

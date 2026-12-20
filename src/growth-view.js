@@ -1,5 +1,5 @@
 import { growthReport, indicators } from './growth.js'
-import { escapeHtml as esc } from './view-utils.js'
+import { escapeHtml as esc, refreshIcon } from './view-utils.js'
 import { drawPulse } from './pulse-view.js'
 import { money } from './overview.js'
 
@@ -19,9 +19,9 @@ function recoveryLine(m) {
   if (r.extra) return `<div class="gr-recovery">${r.minimum===null
     ? 'Восстановить долю одними продажами этой категории нельзя.'
     : 'Нужен оборот сверх плана. Минимум '+money(Math.ceil(r.minimum))+' дополнительных продаж, если все они в этой категории.'}</div>`
-  const amount = r.remaining>100000 ? '≈ '+money(r.per100k)+' на 100 000 ₽ оборота' : 'Из оставшихся '+money(r.remaining)+' оборота'
-  return `<div class="gr-recovery"><div>Дальше нужно <b>${percent(r.required,r.required<0.01?5:2)}</b> оборота</div>
-    <span>${amount} · всего ещё <b>${money(Math.ceil(r.needed))}</b></span></div>`
+  const amount = r.remaining>100000 ? '≈ '+money(r.per100k)+' на 100\u00a0000\u00a0₽' : 'Из оставшихся '+money(r.remaining)+' оборота'
+  return `<div class="gr-recovery"><div>Нужно <b>${percent(r.required,r.required<0.01?5:2)}</b> оставшегося оборота</div>
+    <span>${amount} · осталось <b>${money(Math.ceil(r.needed))}</b></span></div>`
 }
 
 function metric(m, highlight=false) {
@@ -55,7 +55,7 @@ function impact(p) {
     return '<p class="gr-foot">Отдельного коэффициента премии для этой доли нет.</p>'
   const r=p.risk
   if(!r)return '<p class="gr-foot">Для сравнения премий нужны личные планы, продажи, грейд и достижимый состав продаж.</p>'
-  return `<div class="gr-impact"><b>${r.loss>0?'Разница в зарплате · −'+decimal.format(r.loss)+' ₽':'При таком обороте разницы в премии нет'}</b>
+  return `<div class="gr-impact"><b>${r.loss>0?'Разница в премии · −'+decimal.format(r.loss)+' ₽':'При таком обороте разницы в премии нет'}</b>
     <div>Оборот в обоих случаях · ${money(r.turnover)}</div>
     <div>При текущих долях · ${decimal.format(r.low)} ₽ премии</div>
     <div>При закрытии планов · ${decimal.format(r.high)} ₽ премии</div></div>`
@@ -64,16 +64,14 @@ function impact(p) {
 function person(p) {
   const primary = p.below[0]
   const partial = p.missing.length > 0
-  const count = p.below.length
-  const note = primary ? `Ниже плана · ${count} из ${count+p.met.length}`
-    : !p.met.length ? empty : partial ? 'Есть показатели без данных' : 'План выполнен'
-  const style = primary ? 'gr-red' : partial ? '' : 'gr-green'
+  const loss=p.risk?.loss
+  const note = primary ? `${primary.label} <span class="gr-red">${points(primary.delta)}</span>`
+    : !p.met.length ? empty : partial ? 'План выполнен по доступным данным' : 'План выполнен'
   return `<details class="gr-person">
-    <summary><span class="gr-name">${esc(p.name)}</span>
-      <span class="gr-preview ${style}">${note}</span>
-      ${primary?`<span class="gr-priority">Главный недобор · ${primary.label}</span>`:''}
-      ${partial && (primary || p.met.length)?`<span class="gr-priority">Нет данных · ${p.missing.map(m=>m.label).join(', ')}</span>`:''}
-      ${p.risk?.loss>0?'<span class="gr-priority gr-red">Под риском '+decimal.format(p.risk.loss)+' ₽ премии</span>':''}
+    <summary>
+      <span class="gr-name">${esc(p.name)}</span>
+      <span class="gr-preview">${note}${p.below.length>1?` · ещё ${p.below.length-1} ниже плана`:''}</span>
+      ${loss>0?`<span class="gr-priority">Разница в премии <b>−${decimal.format(loss)}\u00a0₽</b></span>`:''}
     </summary>
     <div class="gr-details">${impact(p)}${breakdown(p)}</div>
   </details>`
@@ -105,19 +103,20 @@ export function growthContent(row, filter='all') {
     <div class="gr-grid">
       <section class="gr-box gr-store">
         <div class="gr-lead"><h2>Магазин</h2>${filter==='all' && valid? `<span>${status}</span>`:''}</div>
-        ${n || attention.length?'<p class="gr-context">Расчёт восстановления долей при выполнении плана оборота на 100%.</p>':''}
+        ${n || attention.length?'<p class="gr-context">Ориентир — 100% плана по обороту.</p>':''}
         ${breakdown(store,true)}
         ${filter==='all' && valid?'<p class="gr-foot">В сервисы уже входят услуги и страховки.</p>':''}
       </section>
       <section class="gr-box gr-team">
         <div class="gr-lead"><h2>Сотрудники</h2>${people.length?`<span>${staff}</span>`:''}</div>
-        ${attention.length?'<p class="gr-context">Сравниваем премию V2 при одинаковом обороте и оплате часов. На неё влияют аксессуары и сервисы. Оценки по фильтрам не складываются. Итог — по 1С.</p>':''}
+        ${attention.length?'<p class="gr-context">Доля в обороте по сравнению с личным планом.</p>':''}
         ${!people.length ? `<p class="gr-foot">${empty}</p>` : filter==='all'
           ? people.map(person).join('') : `<ul>${people.map(singleMetric).join('')}</ul>`}
       </section>
     </div>
     <details class="gr-help"><summary>Как читать показатели</summary>
-      <p>«Дальше нужно» — доля категории в оставшихся продажах до 100% плана оборота. Делим остаток плана категории на остаток плана оборота. Для сотрудника берём его личные суммы. Если оборот превысит план, ориентир изменится.</p>
+      <p>Чтобы узнать нужную долю в оставшихся продажах, делим остаток плана категории на остаток плана по обороту. Если оборот превысит план, доля изменится.</p>
+      <p>Премию считаем по формуле V2 для двух сценариев с одинаковым оборотом и оплатой часов. В первом сохраняются текущие доли аксессуаров и сервисов, во втором выполняются планы по этим категориям. Оценки по фильтрам нельзя складывать. Итоговая выплата — по 1С.</p>
       <p>Факт показывает, какую долю оборота дали продажи категории. План показывает целевую долю. У каждого сотрудника свой план и оборот.</p>
       <p>Вычитаем план из факта. Например, при факте 9% и плане 11% до цели не хватает 2 процентных пунктов (−2 п.п.). Полоска показывает, какая часть цели достигнута.</p>
       <p>В итогах учитываются только показатели с данными. Если оборот равен нулю или в отчёте нет нужных сумм, рассчитать долю нельзя.</p>
@@ -130,7 +129,7 @@ export function renderGrowth(container,api,signedIn) {
       <p>Архангельск · Доли в обороте с начала месяца</p></div>
     <select data-kpi aria-label="Показатель"><option value="all">Все показатели</option>
       ${indicators.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select>
-    <button class="button button-quiet" data-refresh-growth>Обновить</button>
+    <button class="icon-button" aria-label="Обновить показатели" title="Обновить показатели" data-refresh-growth>${refreshIcon}</button>
     </header>
     <p role="status" class="gr-status"></p><div data-pulse></div><div class="gr-results"></div>`
   const find = s=>container.querySelector(s)

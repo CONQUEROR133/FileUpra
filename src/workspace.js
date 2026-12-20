@@ -1,7 +1,9 @@
 import { renderGame } from './game-view.js'
 import { renderGoals } from './dashboard.js'
 import './dashboard.css'
+import './sales-overview.css'
 import './analysis.css'
+import './report.css'
 import { qualityView, receiptStatus } from './analysis-view.js'
 import './growth.css'
 import './game.css'
@@ -12,7 +14,7 @@ import { renderPayroll } from './payroll-view.js'
 import { renderSchedule } from './schedule.js'
 import { escapeHtml } from './view-utils.js'
 
-const detailCurrency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
+const detailCurrency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', trailingZeroDisplay: 'stripIfInteger' })
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const employeeTargets = targets.filter(({ key }) => key !== 'turnover120')
 const reportCategories = [
@@ -40,33 +42,32 @@ function panelMessage(container, message, kind = '') {
   container.innerHTML = `<p class="status ${kind ? `status-${kind}` : ''}" role="status">${escapeHtml(message)}</p>`
 }
 
-function emptyState(title, message) {
-  return `<div class="empty-state"><span class="empty-mark" aria-hidden="true">—</span><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(message)}</p></div></div>`
-}
-
 function renderReport(container,api) {
   container.innerHTML = `
     <header class="screen-head">
-      <div class="screen-title">
-        <h1 class="section-heading" id="report-section-title">План и факт</h1>
-        <p class="lede">Скопируйте отчёт из 1С вместе с заголовками и строкой «Итого». Можно вставить сводку или полный отчёт с чеками.</p>
-      </div>
+      <h1 class="section-heading" id="report-section-title">План и факт</h1>
     </header>
     <div class="report-layout">
       <section class="panel" aria-labelledby="report-title">
-        <header class="panel-head"><h2 id="report-title">Вставка отчёта магазина</h2></header>
         <form class="input-panel" data-report>
-          <label class="field"><span>Дата показателей</span><input name="date" type="date" value="${today()}" required></label>
-          <label class="field paste-field"><span>Отчёт из программы</span><textarea name="report" spellcheck="false" placeholder="Вставьте весь отчёт с помощью Ctrl+V" required></textarea></label>
-          <div class="form-actions"><button class="button button-primary" type="submit" disabled>Сохранить показатели</button></div>
-          <p role="status" data-version></p>
-          <button type="button" class="button button-quiet" data-reload-version hidden>Загрузить текущую версию</button>
-          <div data-feedback aria-live="polite"></div>
+          <div class="report-source">
+            <h2 id="report-title">Отчёт из 1С</h2>
+            <p class="lede" id="report-help">Скопируйте сводку или отчёт с чеками. Включите заголовки и строку «Итого».</p>
+            <label class="field"><span>Дата отчёта</span><input name="date" type="date" value="${today()}" required></label>
+            <p class="status" role="status" data-version></p>
+            <button type="button" class="button button-quiet" data-reload-version hidden>Загрузить текущую версию</button>
+          </div>
+          <label class="field paste-field"><span>Данные из 1С</span>
+            <textarea name="report" spellcheck="false" aria-describedby="report-help report-feedback" placeholder="Вставьте строки отчёта" required></textarea>
+          </label>
+          <div class="form-actions"><button class="button button-primary" type="submit" disabled>Сохранить показатели</button>
+            <div id="report-feedback" data-feedback aria-live="polite"></div>
+          </div>
         </form>
       </section>
-      <section class="panel preview-panel" aria-labelledby="preview-title">
-        <header class="panel-head"><h2 id="preview-title">Проверка вставки</h2><span class="person-meta" data-count></span></header>
-        <div data-preview>${emptyState('Ожидаем показатели', 'После вставки здесь будут план и факт по каждому продавцу.')}</div>
+      <section class="panel preview-panel" aria-labelledby="preview-title" hidden>
+        <header class="panel-head"><h2 id="preview-title">Проверка данных</h2><span class="person-meta" data-count></span></header>
+        <div data-preview></div>
       </section>
     </div>`
 
@@ -76,6 +77,7 @@ function renderReport(container,api) {
   const dateInput = form.elements.date
   const save = form.querySelector('button[type=submit]')
   const preview = container.querySelector('[data-preview]')
+  const previewPanel = container.querySelector('.preview-panel')
   const count = container.querySelector('[data-count]')
   const feedback = form.querySelector('[data-feedback]')
   let working = false
@@ -96,7 +98,7 @@ function renderReport(container,api) {
       const current = await api(`/report?date=${encodeURIComponent(dateInput.value)}`)
       if (request !== versionRequest || current.date !== dateInput.value) return
       version = current
-      versionLabel.textContent = current.revision ? `Сохранена версия ${current.revision}. Изменена ${new Date(current.updatedAt).toLocaleString('ru-RU')}.` : 'Первый отчёт за эту дату.'
+      versionLabel.textContent = current.revision ? `Версия ${current.revision} · ${new Date(current.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric', month:'short',hour:'2-digit',minute:'2-digit'})} МСК` : 'За эту дату отчёта ещё нет'
       save.disabled = !valid || working
     } catch (error) {
       if (request !== versionRequest) return
@@ -109,9 +111,10 @@ function renderReport(container,api) {
     valid = false
     count.textContent = ''
     feedback.replaceChildren()
-    if (!input.value.trim()) {
-      preview.innerHTML = emptyState('Ожидаем показатели', 'После вставки здесь будут план и факт по каждому продавцу.')
-    } else {
+    input.removeAttribute('aria-invalid')
+    previewPanel.hidden = true
+    preview.replaceChildren()
+    if (input.value.trim()) {
       try {
         const report = reconcileReport({...parseReport(input.value),date:dateInput.value})
         const employees = report.employees.filter(employee => !employee.manager)
@@ -128,13 +131,14 @@ function renderReport(container,api) {
               : ''
             const plan = Number.isFinite(values.plan) ? detailCurrency.format(values.plan) : '—'
             const fact = Number.isFinite(values.fact) ? detailCurrency.format(values.fact) : '—'
-            return `<td><span class="fact-plan"><span>План ${plan}</span><strong>Факт ${fact}</strong>${track}</span></td>`
+            return `<td><span class="fact-plan"><strong>Факт ${fact}</strong><span>План ${plan}</span>${track}</span></td>`
           }).join('')}</tr>`).join('')}</tbody>
           </table></div><h3>Качество продаж</h3>${qualityView(report.quality)}${receiptDetails(report.employees, categories)}`
         if (!report.totals) panelMessage(feedback, 'Добавьте строку «Итого», если нужны цели для всего магазина.')
+        previewPanel.hidden = false
         valid = true
       } catch (error) {
-        preview.innerHTML = emptyState('Проверьте скопированные строки', error.message)
+        input.setAttribute('aria-invalid','true')
         panelMessage(feedback, error.message, 'error')
       }
     }
@@ -164,13 +168,13 @@ function renderReport(container,api) {
       reloadHistory()
       version = result
       versionLabel.textContent = `Сохранена версия ${result.revision} · ${receiptStatus(parsed.quality)}.`
-      panelMessage(feedback, `Показатели за ${dateLabel(result.date)} сохранены. Цели доступны в разделе «Цели».`, 'success')
+      panelMessage(feedback, `Показатели за ${dateLabel(result.date)} сохранены. Цели доступны в «Обзоре».`, 'success')
     } catch (error) {
       panelMessage(feedback, error.message, 'error')
       if (error.status === 409) {
         version = null
         reload.hidden = false
-        versionLabel.textContent = 'Ваша вставка сохранена в этом окне.'
+        versionLabel.textContent = 'Введённые данные остались в этом окне.'
       }
     } finally {
       working = false
@@ -192,7 +196,7 @@ export function startWorkspace(api, signedIn) {
   const nav = document.querySelector('.rail-nav')
   const menu = document.querySelector('#app-menu')
   const toggle = document.querySelector('.menu-toggle')
-  const mobile = matchMedia('(max-width: 860px)')
+  const mobile = matchMedia('(max-width: 850px)')
   const refresh = menu.querySelector('[data-refresh]')
   function placeNavigation() {
     if (menu.matches(':popover-open')) menu.hidePopover()
@@ -209,6 +213,9 @@ export function startWorkspace(api, signedIn) {
   function selectSection() {
     if (menu.matches(':popover-open')) menu.hidePopover()
     const hash = location.hash.slice(1)
+    // Existing bookmarks now open the turnover detail from the overview.
+    const fromForecast = hash === 'forecast'
+    if (fromForecast) history.replaceState(null, '', '#goals')
     const selected = sections.some(section => section.id === hash) ? hash : 'goals'
     for (const section of sections) section.hidden = section.id !== selected
     links.forEach(link => {
@@ -218,7 +225,8 @@ export function startWorkspace(api, signedIn) {
     refresh.hidden = selected !== 'goals'
     if (!signedIn()) return
     if (selected === 'schedule') void refreshRoster()
-    if (selected === 'goals') void refreshGoals()
+    if (selected === 'goals') void refreshGoals(false, fromForecast)
+    else document.querySelector('#goals [data-forecast-dialog][open]')?.close()
     if (selected === 'game') void refreshGame()
     if (selected === 'growth') void refreshGrowth()
     if (selected === 'payroll') void refreshPayroll()

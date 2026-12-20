@@ -1,6 +1,7 @@
 import { cleanText, daysInMonth, employeeKey, parseShift, shiftHours, today, validMonth } from './model.js'
 import { reviewScheduleImage } from './schedule-image-review.js'
-import { escapeHtml } from './view-utils.js'
+import { escapeHtml, closeIcon } from './view-utils.js'
+import './schedule.css'
 
 const drafts = new Map()
 const weekdayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' })
@@ -38,17 +39,17 @@ function shiftTotals(days) {
 
 function renderTable(rows, month) {
   const columns = dateColumns(month)
+  const date = today()
+  const current = month === date.slice(0,7) ? Number(date.slice(-2)) : null
   return `
     <div class="table-wrap" tabindex="0" role="region" aria-label="Таблица графика смен">
-      <table class="data-table schedule-table">
+      <table class="data-table schedule-table" style="--days:${columns.length}">
         <thead>
           <tr>
             <th scope="col" class="schedule-person">Сотрудник</th>
             ${columns.map(({ day, weekday, weekend }) => `
-              <th scope="col" class="schedule-day${month === today().slice(0,7) && day === Number(today().slice(-2)) ? ' current-day' : ''}${weekend ? ' is-weekend' : ''}"><span>${day}</span><small>${weekday}</small></th>
+              <th scope="col"${day===current?' aria-current="date"':''} class="schedule-day${day === current ? ' current-day' : ''}${weekend ? ' is-weekend' : ''}"><span>${day}</span><small>${weekday}</small></th>
             `).join('')}
-            <th scope="col" class="schedule-total">Смен</th>
-            <th scope="col" class="schedule-total">Часов</th>
           </tr>
         </thead>
         <tbody>
@@ -58,19 +59,19 @@ function renderTable(rows, month) {
               <tr>
                 <th scope="row" class="schedule-person">
                   <div class="schedule-person-entry">
-                    <span>${escapeHtml(row.name)}</span>
-                    <button type="button" class="button button-quiet schedule-remove" data-remove="${index}" aria-label="Убрать ${escapeHtml(row.name)} из графика">Убрать</button>
+                    <div><span>${escapeHtml(row.name)}</span>
+                      <small>Смен\u00a0<span data-total="shifts">${total.shifts}</span> · <span data-total="hours">${total.hours}</span>\u00a0ч</small>
+                    </div>
+                    <button type="button" class="icon-button schedule-remove" data-remove="${index}" title="Убрать из графика" aria-label="Убрать ${escapeHtml(row.name)} из графика">${closeIcon}</button>
                   </div>
                 </th>
                 ${columns.map(({ day, weekend }) => `
-                  <td class="schedule-day${month === today().slice(0,7) && day === Number(today().slice(-2)) ? ' current-day' : ''}${weekend ? ' is-weekend' : ''}">
+                  <td class="schedule-day${day === current ? ' current-day' : ''}${weekend ? ' is-weekend' : ''}">
                     <input class="shift-input" data-row="${index}" data-day="${day - 1}" type="text" autocomplete="off"
                       spellcheck="false" enterkeyhint="next" aria-label="${escapeHtml(row.name)}, ${day} число"
                       value="${escapeHtml(String(row.days[day - 1] ?? '').replace('.', ','))}">
                   </td>
                 `).join('')}
-                <td class="schedule-total" data-total="shifts">${total.shifts}</td>
-                <td class="schedule-total" data-total="hours">${total.hours}</td>
               </tr>
             `
           }).join('')}
@@ -83,21 +84,13 @@ function renderTable(rows, month) {
 export function renderSchedule(screen, { api }) {
   screen.innerHTML = `
     <header class="screen-head">
-      <div>
-        <h1 class="section-heading" id="schedule-section-title">График смен</h1>
-      </div>
-      <div class="head-controls">
-        <label class="field">
-          <span>Месяц</span>
-          <input type="month" value="${selectedMonth}" placeholder="ГГГГ-ММ" data-month>
-        </label>
-      </div>
+      <h1 class="section-heading" id="schedule-section-title">График смен</h1>
+      <label class="month-picker field">
+        <span class="visually-hidden">Месяц</span>
+        <input type="month" value="${selectedMonth}" placeholder="ГГГГ-ММ" data-month>
+      </label>
     </header>
-    <section class="panel" aria-labelledby="schedule-title">
-      <div class="panel-head">
-        <h2 id="schedule-title">Сотрудники и смены</h2>
-        <p>Введите смены вручную, загрузите скриншот или вставьте его через Ctrl+V. Выходные оставьте пустыми.</p>
-      </div>
+    <section class="panel" aria-label="Сотрудники и смены">
       <div class="schedule-editor" data-editor></div>
     </section>
     <dialog class="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
@@ -120,6 +113,24 @@ export function renderSchedule(screen, { api }) {
   let schedule
   let scheduleToReset
 
+  // Keep the focused day visible when the name column sticks or the viewport narrows.
+  function centerDay(table, cell) {
+    if (!cell || table.scrollWidth <= table.clientWidth) return
+    const name = table.querySelector('thead .schedule-person')
+    const days = Math.floor((table.clientWidth - name.offsetWidth) / cell.offsetWidth)
+    table.scrollLeft = cell.offsetLeft - name.offsetWidth - Math.floor(days / 2) * cell.offsetWidth
+  }
+  let lastWidth = 0
+  const resize = new ResizeObserver(([entry]) => {
+    const table = entry.target
+    const width = entry.contentRect.width
+    if (width && lastWidth && width !== lastWidth) {
+      const active = table.querySelector('.shift-input:focus')?.parentElement
+      centerDay(table, active ?? table.querySelector('thead .current-day'))
+    }
+    lastWidth = width
+  })
+
   function setStatus(message, state = '') {
     const line = editor.querySelector('[data-status]')
     if (!line) return
@@ -134,42 +145,52 @@ export function renderSchedule(screen, { api }) {
   }
 
   function renderEditor(message = '', variant = '') {
-    const scrollLeft = editor.querySelector('.table-wrap')?.scrollLeft ?? 0
+    resize.disconnect()
+    const scrollLeft = editor.querySelector('.table-wrap')?.scrollLeft
+    const showTools = editor.querySelector('[data-schedule-tools]')?.open || !schedule.rows.length
     const keys = new Set(schedule.rows.map(row => row.key))
     const available = schedule.roster.filter(row => !keys.has(row.key))
     const reportDate = schedule.reportDate ? dateFormat.format(new Date(schedule.reportDate)) : ''
     const hasDraft = drafts.has(schedule.month)
     editor.innerHTML = `
-      <div class="schedule-toolbar">
-        <form class="inline-form schedule-add" data-add>
-          <label class="field">
-            <span>ФИО сотрудника</span>
-            <input name="name" type="text" autocomplete="off" required>
-          </label>
-          <button type="submit" class="button">Добавить</button>
-        </form>
-        <button type="button" class="button" data-roster${available.length ? '' : ' disabled'}>
-          Добавить из отчёта${available.length ? ` (${available.length})` : ''}
-        </button>
-        <button type="button" class="button" data-import-image>Загрузить скриншот</button>
-        <input type="file" accept="image/png,image/jpeg,image/webp" data-image-file hidden>
-        <button type="button" class="button button-danger schedule-reset" data-reset${schedule.rows.length || hasDraft ? '' : ' disabled'}>Сбросить график</button>
-      </div>
-      <p class="schedule-help">${reportDate ? `Список сотрудников из отчёта за ${reportDate}.` : 'Список сотрудников можно заполнить вручную или взять из отчёта за этот месяц.'}</p>
+      <details class="extra" data-schedule-tools ${showTools ? 'open' : ''}>
+        <summary>Сотрудники и импорт<span>В графике · ${schedule.rows.length}</span></summary>
+        <div class="schedule-toolbar">
+          <form class="schedule-add" data-add>
+            <label class="field"><span class="visually-hidden">ФИО сотрудника</span>
+              <input name="name" type="text" autocomplete="off" placeholder="ФИО сотрудника" required>
+            </label>
+            <button type="submit" class="button">Добавить</button>
+          </form>
+          <button type="button" class="button" data-roster${available.length ? '' : ' disabled'}>
+            Добавить из отчёта${available.length ? ` (${available.length})` : ''}
+          </button>
+          <button type="button" class="button" data-import-image>Загрузить скриншот</button>
+          <input type="file" accept="image/png,image/jpeg,image/webp" data-image-file hidden>
+          <button type="button" class="button button-danger schedule-reset" data-reset${schedule.rows.length || hasDraft ? '' : ' disabled'}>Сбросить график</button>
+        </div>
+        <p class="schedule-help">${reportDate ? `Список из отчёта за ${reportDate}. ` : ''}Скриншот можно вставить через Ctrl+V.</p>
+      </details>
       ${schedule.rows.length ? renderTable(schedule.rows, schedule.month) : `
         <div class="empty-state">
-          <h3>График пока пуст</h3>
+          <h2>График пока пуст</h2>
           <p>Добавьте сотрудников, чтобы заполнить смены.</p>
         </div>
       `}
       <div class="schedule-footer">
+        <p class="schedule-help">Укажите часы. Для выходного оставьте поле пустым или введите «О».</p>
         <button type="button" class="button button-primary" data-save${hasDraft ? '' : ' disabled'}>Сохранить график</button>
         <button type="button" class="button" data-reload hidden>Отбросить черновик и загрузить график</button>
         <p class="status" role="status" data-status></p>
       </div>
     `
     const table = editor.querySelector('.table-wrap')
-    if (table) table.scrollLeft = scrollLeft
+    if (table) {
+      if (scrollLeft != null) table.scrollLeft = scrollLeft
+      else centerDay(table, table.querySelector('thead .current-day'))
+      lastWidth = table.clientWidth
+      resize.observe(table)
+    }
     setStatus(message || (hasDraft ? 'Есть несохранённые изменения.' : ''), variant)
 
     editor.querySelector('[data-add]').addEventListener('submit', event => {
@@ -326,7 +347,7 @@ export function renderSchedule(screen, { api }) {
     state.saving = true
     const controls = [monthField, ...editor.querySelectorAll('button:not([disabled]), input:not([disabled])')]
     controls.forEach(control => { control.disabled = true })
-    setStatus(resetting ? 'Сбрасываю график…' : 'Сохраняю график…')
+    setStatus(resetting ? 'Сбрасываем график…' : 'Сохраняем график…')
     try {
       const write = api('/schedule', {
         method: 'PUT',
@@ -352,7 +373,8 @@ export function renderSchedule(screen, { api }) {
   async function loadMonth(month) {
     const request = ++requestId
     schedule = null
-    editor.innerHTML = '<p class="status" role="status">Загружаю график…</p>'
+    resize.disconnect()
+    editor.innerHTML = '<p class="status" role="status">Загружаем график…</p>'
     try {
       const pendingWrite = pendingWrites.get(month)
       if (pendingWrite) await pendingWrite.catch(() => {})

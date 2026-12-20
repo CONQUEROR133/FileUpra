@@ -1,44 +1,55 @@
-import { escapeHtml as esc } from './view-utils.js'
+import { escapeHtml as esc, refreshIcon } from './view-utils.js'
 import { changeView, qualityView, receiptStatus } from './analysis-view.js'
 import { today } from './model.js'
 
-const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽':'—'
+const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽':'—'
 const stamp=v=>new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})
 export function historyPanel(container,api,refresh) {
   const panel=document.createElement('details')
   panel.className='extra'
-  panel.innerHTML=`<summary>История и сравнение отчётов</summary><label>Месяц <input type="month" value="${today().slice(0,7)}"></label><button class="button button-quiet">Обновить</button><div data-list></div>`
-  container.querySelector('.screen-head').after(panel)
+  panel.innerHTML=`<summary><span>История<span class="history-wide"> и сравнение отчётов</span></span></summary>
+    <div class="history-head">
+      <label class="field">Месяц<input type="month" value="${today().slice(0,7)}"></label>
+      <button type="button" class="icon-button" aria-label="Обновить историю" title="Обновить историю">${refreshIcon}</button>
+    </div>
+    <div data-list></div>`
+  container.querySelector('.screen-head').append(panel)
   const list=panel.querySelector('[data-list]')
   const month=panel.querySelector('input')
   let id=0
   async function load(){
     const n=++id
-    list.textContent='Загружаем…'
+    list.textContent='Загружаем отчёты…'
     try {
       const {list:rows}=await api('/history?month='+month.value)
       if(n!==id)return
       if(!rows.length){list.textContent='За этот месяц отчётов нет.';return}
       const opts=rows.map((r,i)=>`<option value="${i}">${r.date.split('-').reverse().join('.')} · версия ${r.revision} · ${receiptStatus(r.quality)}</option>`).join('')
-      list.innerHTML=`<div class="numbers"><label>Показать<select>${opts}</select></label><label>Сравнить с<select>${opts}</select></label></div><div data-result></div>`
+      list.innerHTML=`<div class="history-versions">
+        <label class="field">Отчёт<select>${opts}</select></label>
+        <label class="field">Сравнить с<select>${opts}</select></label>
+      </div><div data-result></div>`
       const [a,b]=list.querySelectorAll('select')
       b.selectedIndex=Math.max(0,rows.findIndex((r,i)=>i>0 && r.store===rows[0].store))
       const result=list.querySelector('[data-result]')
       function draw(){
         const r=rows[a.value],old=rows[b.value],current=rows.find(x=>x.date===r.date)
         const records=[{name:'Магазин',metrics:r.totals},...r.people]
-        result.innerHTML=`<p>${esc(r.store)} · ${stamp(r.updated_at)} МСК</p>
+        const comparable = a.value!==b.value && old.store===r.store
+        result.innerHTML=`<p class="history-name">${esc(r.store)}${comparable?'':' · '+stamp(r.updated_at)+' МСК'}</p>
         ${a.value!==b.value?changeView(r,old):''}
         <h2>Качество продаж за ${esc(r.date.split('-').reverse().join('.'))}</h2>
         ${qualityView(r.quality)}
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Сравнение продаж по загрузкам"><table class="data-table"><thead><tr><th>Факт</th><th>Оборот</th><th>Аксессуары</th><th>Сервисы</th></tr></thead><tbody>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Сравнение продаж по загрузкам"><table class="data-table history-table"><thead><tr><th scope="col">Факт</th><th scope="col">Оборот</th><th scope="col">Аксессуары</th><th scope="col">Сервисы</th></tr></thead><tbody>
         ${records.map((p,i)=>{
           const compare=i===0?old.totals:old.people.find(x=>x.name===p.name)?.metrics
-          return `<tr><th>${esc(p.name)}</th>${['turnover','accessories','services'].map(k=>{
+          return `<tr><th scope="row">${esc(p.name)}</th>${['turnover','accessories','services'].map((k,index)=>{
             const v=p.metrics?.[k]?.fact,prev=compare?.[k]?.fact
-            return `<td>${fmt(v)}<br><small>${a.value!==b.value && old.store===r.store && [v,prev].every(Number.isFinite)?'Δ '+fmt(v-prev):''}</small></td>`
+            const change=comparable && [v,prev].every(Number.isFinite)?v-prev:null
+            const label=['Оборот','Аксессуары','Сервисы'][index]
+            return `<td data-label="${label}"><span>${fmt(v)}</span>${change==null?'':`<small class="${change<0?'sa-down':change>0?'sa-up':''}">${change>0?'+':''}${fmt(change)}</small>`}</td>`
           }).join('')}</tr>`
-        }).join('')}</tbody></table></div><p>Δ — разница между выбранными отчётами.</p>
+        }).join('')}</tbody></table></div>${comparable?'<p>Под каждой суммой указана разница с отчётом для сравнения.</p>':''}
         ${current!==r?'<button class="button button-quiet">Восстановить эту версию</button>':''}`
         const restore=result.querySelector('button')
         if(restore)restore.onclick=async()=>{
