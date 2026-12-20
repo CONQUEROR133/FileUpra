@@ -1,7 +1,5 @@
 import { calculator } from './insights.js'
 import { escapeHtml, refreshIcon } from './view-utils.js'
-import { renderEarnings } from './earnings-view.js'
-import './earnings.css'
 import './payroll.css'
 
 const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', trailingZeroDisplay: 'stripIfInteger' })
@@ -81,10 +79,10 @@ function forecastSummary(row, result) {
       ? `<p>${reportLink} с оплатой за часы и прогнозом премии.</p>` : ''
   }
   const month = Number.isFinite(monthPay)
-  const title = month ? 'Прогноз за месяц' : 'С прогнозом премии'
+  const title = row.sources?.[1]==='1С' ? 'С прогнозом премии из 1С' : month ? 'Прогноз за месяц' : 'С прогнозом премии'
   const note = month && future > 0
-    ? `Учтены премия ${rub(forecast.bonus)} и ещё ${decimal.format(future)}\u00a0ч по графику.`
-    : `Премия ${rub(forecast.bonus)}. ${month ? 'По графику больше нет смен.' : 'Будущие часы не учтены.'}`
+    ? `Премия ${rub(forecast.bonus)} и ещё ${decimal.format(future)}\u00a0ч по графику сверх отчёта.`
+    : `Премия ${rub(forecast.bonus)}. ${month ? 'Все часы по графику учтены.' : 'Будущие часы не учтены.'}`
   return `<div class="pay-estimate">
     <div><h3>${title}</h3><strong>${rub(month ? monthPay : payment.forecast)}</strong></div>
     <p>${note}</p>
@@ -103,7 +101,7 @@ function explanation(row, result) {
     Number.isFinite(row.actual.bonus) && entry('Премия · '+origin(0), rub(row.actual.bonus)),
     Number.isFinite(row.forecast.bonus) && entry('Прогноз премии · '+origin(1), rub(row.forecast.bonus)),
     Number.isFinite(payment.forecast) && entry('С прогнозом премии, без будущих смен', rub(payment.forecast)),
-    row.future > 0 && Number.isFinite(row.monthPay) && entry('Будущие смены · '+decimal.format(row.future)+'\u00a0ч', rub(row.monthPay-payment.forecast)),
+    row.future > 0 && Number.isFinite(row.monthPay) && entry('Сверх отчёта · '+decimal.format(row.future)+'\u00a0ч', rub(row.monthPay-payment.forecast)),
   ].filter(Boolean)
   const notes = [
     payment.derived && 'Оплата без премии — это итог 1С за вычетом премии.' +
@@ -111,7 +109,9 @@ function explanation(row, result) {
     result.settings.region === 'Архангельск' && (manager
       ? 'Если в 1С нет премии, используем грейд Архангельска и выполнение планов по обороту, аксессуарам и сервисам.'
       : 'Если в 1С нет премии, рассчитываем её предварительно по шкале продавцов V2.'),
-    Number.isFinite(row.monthPay) && row.future > 0 && 'Стоимость будущих смен считаем по тарифу 1С без дополнительных выплат.',
+    Number.isFinite(row.monthPay) && row.future > 0 && (Number.isFinite(scenario?.hoursLeft)
+      ? 'Из всех часов по графику вычитаем отработанные часы из 1С. Остаток оплачиваем по тарифу без будущих доплат.'
+      : 'В отчёте нет числа отработанных часов. Считаем смены после даты отчёта по тарифу 1С без будущих доплат.'),
     kpiSources && 'Прогноз по категориям — '+rateKeys.map((_,i) => rateHeaders[i].toLowerCase()+' ('+escapeHtml(kpiSources[i])+')').join(', ')+'.',
     result.settings.staffCount && 'Штат магазина — '+escapeHtml(String(result.settings.staffCount))+' чел.',
   ]
@@ -136,9 +136,9 @@ function employeeSummary(row, result) {
   ].filter(Boolean)
   return `<div class="pay-grid">
     <section class="pay-earned">
-      ${booked
+      <div>${booked
         ? `<h2>${source}</h2><strong class="pay-amount">${rub(payment.actual)}</strong>`
-        : `<h2>Выплата пока неизвестна</h2><p>${reportLink} с оплатой за часы и премией.</p>`}
+        : `<h2>Выплата пока неизвестна</h2><p>${reportLink} с оплатой за часы и премией.</p>`}</div>
       ${parts.length ? `<dl>${parts.join('')}</dl>` : ''}
       ${forecastSummary(row, result)}
     </section>
@@ -213,7 +213,7 @@ export function renderPayroll(container, { api, dateLabel }) {
   container.innerHTML = `
     <header class="pay-head">
       <div>
-        <h1 class="section-heading" id="payroll-title">Расчёт выплат</h1>
+        <h1 class="section-heading" id="payroll-title">Расчёт зарплаты</h1>
         <p class="context" data-payroll-source></p>
       </div>
       <label data-payroll-picker hidden>Сотрудник</label>
@@ -233,11 +233,17 @@ export function renderPayroll(container, { api, dateLabel }) {
   let phase = 'actual'
   let selectedEmployeeKey = null
   let fromGame = false
+  let planner
+  let mountPlanner
   const drafts = new Map()
+  let draftScope
 
   function render(result) {
+    planner?.unmount()
+    planner = null
     const { rows, settings, reportDate } = result
-    source.textContent = [settings.region, reportDate && `Отчёт от ${dateLabel(reportDate, reportDay)}`].filter(Boolean).join(' · ')
+    const stale = Date.parse(result.date)-Date.parse(reportDate)>86400000
+    source.textContent = [settings.region, reportDate && (stale?'Продажи по ':'Отчёт за ')+dateLabel(reportDate, reportDay)].filter(Boolean).join(' · ')
     picker.hidden = !rows.length
     picker.querySelector('select')?.remove()
     if (!rows.length) {
@@ -250,26 +256,31 @@ export function renderPayroll(container, { api, dateLabel }) {
       return
     }
 
-    const scope = [reportDate?.slice(0,7), settings.region]
+    const scope = JSON.stringify([result.storeName ?? settings.region, reportDate, result.updatedAt,
+      result.scheduleRevision, result.date, rows.at(-1)?.scenario?.calendar?.[0]?.date])
+    if (draftScope !== scope) {
+      drafts.clear()
+      draftScope = scope
+    }
     const selected = rows.findIndex(row => row.key === selectedEmployeeKey)
     if (selected < 0 && fromGame) {
       fromGame = false
       status.textContent = 'В новом отчёте нет выбранного сотрудника. Выберите другого в списке.'
     }
-    const open = fromGame || output.querySelector('.eg-box')?.open
+    const open = fromGame || (output.querySelector('.eg-box')?.open ?? true)
     const infoOpen = output.querySelector('.pay-info')?.open
     const select = document.createElement('select')
     select.dataset.payrollPerson = ''
     rows.forEach((row,index) => select.add(new Option(nameOf(row), String(index))))
     picker.append(select)
     output.innerHTML = `
-      <div class="surface" data-salary-summary></div>
       <section class="surface pay-tools" aria-label="Сценарии">
         <details class="eg-box" ${open ? 'open' : ''}>
-          <summary>Конструктор зарплаты <span data-scenario-person></span></summary>
+          <summary><h2>Конструктор зарплаты</h2><span data-scenario-person></span><span data-scenario-time></span></summary>
           <div class="eg-body"></div>
         </details>
       </section>
+      <div class="surface" data-salary-summary></div>
       <section class="surface pay-team" aria-labelledby="team-pay-title">
         <div class="row-title"><h2 id="team-pay-title">По сотрудникам</h2>
           <div class="phase-switch" role="group" aria-label="Показатели сотрудников">
@@ -284,11 +295,31 @@ export function renderPayroll(container, { api, dateLabel }) {
       </section>`
     const game = output.querySelector('.eg-box')
     const summary = output.querySelector('[data-salary-summary]')
+    const body = game.querySelector('.eg-body')
     function draftFor(key) {
-      const id = JSON.stringify([...scope, key])
-      if (!drafts.has(id)) drafts.set(id, {})
-      return drafts.get(id)
+      if (!drafts.has(key)) drafts.set(key, {})
+      return drafts.get(key)
     }
+    // Load React only for an open planner. A late chunk must never render
+    // another employee's draft after a refresh or a quick selector change.
+    async function showPlanner() {
+      if (!mountPlanner && !game.open) return
+      if (!mountPlanner) {
+        body.textContent = 'Готовим сценарии…'
+        try {
+          mountPlanner = (await import('./salary-planner.jsx')).mountPlanner
+          if (!body.isConnected) return
+        } catch {
+          body.innerHTML = '<p>Не удалось загрузить конструктор. Проверьте соединение и <button type="button" class="button">обновите страницу</button>.</p>'
+          body.querySelector('button').onclick = () => location.reload()
+          return
+        }
+      }
+      planner ??= mountPlanner(body)
+      const row = rows[select.selectedIndex]
+      planner.render(row, result, draftFor(row.key))
+    }
+    game.ontoggle = () => { if (game.open) void showPlanner() }
     function choose(index) {
       const row = rows[index]
       select.selectedIndex = index
@@ -296,7 +327,9 @@ export function renderPayroll(container, { api, dateLabel }) {
       selectedEmployeeKey = row.key
       summary.innerHTML = employeeSummary(row, result)
       game.querySelector('[data-scenario-person]').textContent = nameOf(row)
-      renderEarnings(game.querySelector('.eg-body'), row, settings, draftFor(row.key))
+      const last = new Date(Date.UTC(+reportDate.slice(0,4),+reportDate.slice(5,7),0))
+      game.querySelector('[data-scenario-time]').textContent = 'Прогноз на '+reportDay.format(last)
+      void showPlanner()
       for (const button of output.querySelectorAll('[data-employee]')) {
         button.setAttribute('aria-current', String(Number(button.dataset.employee) === index))
       }

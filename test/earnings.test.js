@@ -60,7 +60,9 @@ test('Учёт оставшихся смен и веса декабря толь
   const day=salesWindow('2026-12-12',days,false,morning)
   expect(day.count).toBe(2)
   expect(day.todayShare).toBeCloseTo(.041060813506289595/(.041060813506289595+.0609911961283753),10)
-  expect(salesWindow('2026-12-12',days,false,new Date('2026-12-12T18:00:00Z'))).toEqual({count:1,todayShare:0})
+  expect(salesWindow('2026-12-12',days,false,new Date('2026-12-12T18:00:00Z'))).toEqual({
+    count:1, todayShare:0, calendar:[{date:'2026-12-31',weight:.0609911961283753}],
+  })
   expect(salesWindow('2027-01-12',days,false,morning).todayShare).toBe(.5)
   expect(salesWindow('2026-12-12',null,true,morning).count).toBe(20)
   expect(salesWindow('2026-12-12',null,false,morning).count).toBeNull()
@@ -71,9 +73,19 @@ test('Месячная оплата с тарифом, без тарифа и о
   const input={employees:[{key:'a',metrics,payroll}],totals:metrics}
   const schedule={rows:[{key:'a',days:[10,8,8]}]}
   const settings={bands:config.manager.bands,sellerBands:config.seller.bands}
-  const get=()=>earningsModel(calculatePayroll(input,schedule,'2027-01-02',config).rows[0],settings)
+  const calculate=()=>calculatePayroll(input,schedule,'2027-01-02',config).rows[0]
+  const get=()=>earningsModel(calculate(),settings)
   expect(get().base).toBe(5700)
   expect(get().grade).toBe(42000)
+  expect(calculate().future).toBe(16)
+  expect(calculate().monthPay).toBe(get().base+calculate().forecast.bonus)
+  expect(calculate().payment.total).toBe(2500)
+  payroll.worked=null
+  expect(get().base).toBe(4100)
+  expect(calculate().future).toBe(8)
+  payroll.worked=28
+  expect(calculate().future).toBe(0)
+  expect(get().base).toBe(2500)
   payroll.hourly=null
   expect(get().base).toBe(2500)
   metrics.turnover.plan=0

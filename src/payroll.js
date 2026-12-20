@@ -77,6 +77,7 @@ export function calculatePayroll(report, schedule, date, settings) {
   const sellers = report.employees.filter(employee => !employee.manager)
   const { elapsed, length } = monthProgress(report.date ?? date)
   const shiftsByName = new Map((schedule?.rows ?? []).map(row => [row.key, row.days]))
+  const now = new Date()
   let needsSchedule = false
   let needsReport = !report.totals
   const storePlan = report.totals?.turnover.plan
@@ -90,7 +91,8 @@ export function calculatePayroll(report, schedule, date, settings) {
     if (Number.isFinite(payroll?.bonus)) actual.bonus = payroll.bonus
     let forecastRates = rateFractions(payroll?.forecast)
     let waitingForShifts = false
-    if (key === settings.shiftForecastKey || metrics.every(metric => forecastRates[metric] === null)) {
+    const byShifts = key === settings.shiftForecastKey || metrics.every(metric => forecastRates[metric] === null)
+    if (byShifts) {
       const shifts = shiftsByName.get(key) ?? []
       const completed = shifts.slice(0, elapsed + (settings.manager.useStoreTotals && report.date ? 1 : 0)).filter(isWorkShift).length
       waitingForShifts = completed === 0
@@ -102,15 +104,16 @@ export function calculatePayroll(report, schedule, date, settings) {
     const pay = payment(payroll, actual.bonus, forecast.bonus)
     needsReport ||= pay.actual === null || (!waitingForShifts && pay.forecast === null)
     const planned = shiftsByName.get(key)
-    const future = planned?.slice(elapsed + 1).filter(isWorkShift).reduce((sum,s) => sum + shiftHours(s),0)
-    const monthPay = Number.isFinite(pay.forecast) && Number.isFinite(future) && payroll?.hourly > 0
-      ? pay.forecast + future * payroll.hourly : null
-    // The scenario is separate from the booked amount and the existing forecast.
+    // A report may include sales from a shift before 1C has posted its hours.
+    // Prefer actual hours over an assumed cut-off at midnight. This affects
+    // only the monthly estimate, never the booked payout or imported bonus.
     const scheduled = planned?.reduce((sum,d)=>sum+(shiftHours(d) ?? 0),0)
     const hoursLeft = Number.isFinite(scheduled) && payroll?.worked >= 0 && Number.isFinite(payroll?.worked)
       ? Math.max(0,scheduled-payroll.worked) : null
-    const extra = payroll?.hourly > 0 && hoursLeft !== null && pay.total !== null ? hoursLeft*payroll.hourly : null
-    const scenario = { grade, importedGrade:Number.isFinite(payroll?.grade), extra, hoursLeft, ...salesWindow(date,planned) }
+    const future = hoursLeft ?? planned?.slice(elapsed + 1).filter(isWorkShift).reduce((sum,s) => sum + shiftHours(s),0)
+    const extra = payroll?.hourly > 0 && Number.isFinite(future) && pay.total !== null ? future*payroll.hourly : null
+    const monthPay = Number.isFinite(pay.forecast) && extra !== null ? pay.forecast + extra : null
+    const scenario = { grade, importedGrade:Number.isFinite(payroll?.grade), extra, hoursLeft, byShifts, ...salesWindow(date,planned,false,now) }
     return { scenario, monthPay, future, sources: sources(payroll), key: `seller:${key}`, name, metrics: personalMetrics, actual, forecast, payment: pay }
   })
 
@@ -135,7 +138,7 @@ export function calculatePayroll(report, schedule, date, settings) {
   if (Number.isFinite(manager?.bonus)) actual.bonus = manager.bonus
   if (Number.isFinite(manager?.forecastBonus)) forecast.bonus = manager.forecastBonus
   const managerPayment = payment(manager, actual.bonus, forecast.bonus)
-  const scenario = { grade: managerGrade, importedGrade:Number.isFinite(manager?.grade), ...salesWindow(date,null,true) }
+  const scenario = { grade: managerGrade, importedGrade:Number.isFinite(manager?.grade), ...salesWindow(date,null,true,now) }
   rows.push({ key: 'manager', name: 'УПР', scenario, sources: sources(manager), kpiSources: metrics.map(k => Number.isFinite(report.storeForecast?.[k]) && settings.manager.useStoreTotals ? '1С' : 'по дням'), grade: managerGrade, metrics: report.totals, actual, forecast, payment: managerPayment })
 
   const managerPay = rows.at(-1).payment

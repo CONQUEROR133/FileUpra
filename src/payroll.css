@@ -68,7 +68,10 @@
 .pay-info p+p { margin-top: 8px; }
 .pay-tools { padding-block: 0; }
 #payroll .pay-tools>details>summary { color: var(--ink); padding-block: 12px; min-height: 56px; }
-[data-scenario-person] { color: var(--muted); font-size: .875rem; font-weight: 400; }
+#payroll .eg-box>summary h2 { font-size: 1.05rem; }
+[data-scenario-person], [data-scenario-time] { color: var(--muted); font-size: .875rem; font-weight: 400; }
+[data-scenario-time] { margin-left: auto; }
+.eg-box[open] [data-scenario-person], .eg-box:not([open]) [data-scenario-time] { display: none; }
 .pay-tools .extra { border: 0; border-top: 1px solid var(--hairline); margin: 0; padding: 0; border-radius: 0; }
 .pay-tools .extra[open] { padding-bottom: 16px; }
 .pay-tools .extra p { margin: 0 0 4px; }
@@ -155,7 +158,7 @@
   #payroll .pay-metric h3, .pay-metric strong { font-size: .9375rem; }
   #payroll .eg-box>summary { display: grid; grid-template-columns: 8px minmax(0,1fr); gap: 2px 12px; }
   .eg-box>summary::before { grid-row: 1/3; }
-  [data-scenario-person] { grid-column: 2; }
+  [data-scenario-person], [data-scenario-time] { grid-column: 2; margin-left: 0; }
   .pay-tools .extra .numbers { gap: 8px; }
   .pay-tools .numbers small { font-size: .8125rem; }
   .pay-team .row-title { gap: 12px; }
@@ -196,4 +199,21 @@
   .payroll-table tbody tr .pay-rate { grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) 54px; }
   .payroll-table tbody tr .pay-rate :is(span,small) { font-size: .8125rem; }
   .pay-tools .extra .numbers { grid-template-columns: 1fr; }
+}
+
+/* The open builder already displays the three plans. Keep the original
+   breakdown available when collapsed, on a short report or a load failure. */
+.pay-tools:has(.eg-box[open] .eg-table) + [data-salary-summary] {
+  .pay-plans { display: none; }
+  .pay-grid { grid-template-columns: minmax(0,1fr); }
+  .pay-earned { border: 0; padding: 0; }
+  .pay-amount { font-size: clamp(1.45rem, 2.4vw, 2rem); margin: 4px 0 0; }
+  @media (min-width: 881px) {
+    .pay-earned {
+      display: grid; grid-template-columns: minmax(0,3fr) minmax(0,3fr) minmax(0,5fr);
+      align-items: start; gap: 20px 36px;
+    }
+    .pay-estimate { margin: 0; padding: 0; border-top: 0; }
+    .pay-earned dl { margin: 0; }
+  }
 }

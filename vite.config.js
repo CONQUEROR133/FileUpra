@@ -19,7 +19,10 @@ export default defineConfig(({ mode }) => {
   return {
     base: './',
     define: { __FILEUPRA_CLIENT_RELEASE__: JSON.stringify(releaseLabel(release)) },
-    server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/browser-access.json', '**/*.sqlite*'] }, watch: { ignored: ['**/.data/**'] } },
+    server: {
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/browser-access.json', '**/*.sqlite*'] },
+      watch: { ignored: ['**/.data/**','**/.pnpm-store/**','**/dist-server/**'] },
+    },
     plugins: [react(), {
       name: 'fileupra-release',
       generateBundle() {
@@ -36,17 +39,17 @@ export default defineConfig(({ mode }) => {
       workbox: {
         skipWaiting: true, clientsClaim: true,
         globPatterns: ['**/*.{html,js,css,png,webmanifest}'],
-        // A visit to the overview alone should not fetch the React simulator.
-        globIgnores: ['ocr/**', 'assets/forecast-view-*.{css,js}'],
+        // Both interactive views share React and are fetched only on first use.
+        globIgnores: ['ocr/**', 'assets/{forecast-view,salary-planner,jsx-runtime}-*.{css,js}'],
         runtimeCaching: [{
           urlPattern: ({ url, sameOrigin }) => sameOrigin &&
-            url.href.startsWith(new URL('assets/forecast-view-', self.registration.scope).href) &&
-            /\.(js|css)$/.test(url.pathname),
+            url.href.startsWith(new URL('assets/', self.registration.scope).href) &&
+            /\/(forecast-view|salary-planner|jsx-runtime)-[\w-]+\.(js|css)$/.test(url.pathname),
           handler: 'CacheFirst',
           options: {
             cacheName: 'fileupra-forecast',
             cacheableResponse: { statuses: [200] },
-            expiration: { maxEntries: 4, purgeOnQuotaError: true },
+            expiration: { maxEntries: 10, purgeOnQuotaError: true },
           },
         }, {
           urlPattern: ({ url, sameOrigin }) => sameOrigin && url.href.startsWith(new URL('ocr/', self.registration.scope).href),

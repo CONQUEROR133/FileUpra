@@ -1,6 +1,6 @@
 {
   "name": "single-page-site",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort",
     "test:forecast": "node scripts/forecast-smoke.mjs",
+    "test:salary": "node scripts/salary-smoke.mjs",
     "build": "vite build && node scripts/pack-server.mjs",
     "preview": "vite preview --host 127.0.0.1 --strictPort",
     "start": "node --env-file-if-exists=.env server/index.js",

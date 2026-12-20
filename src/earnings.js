@@ -12,8 +12,12 @@ export function earningsModel(row,settings) {
   if (!bands?.length || !Number.isFinite(grade) || grade<=0) return {error:'Для расчёта нужна целевая премия. Проверьте грейд или загрузите полный отчёт 1С.'}
   if (!keys.every(k=>Number.isFinite(plan[k]) && plan[k]>0 && Number.isFinite(fact[k]) && fact[k]>=0))
     return {error:'Для расчёта нужны положительные планы и фактические суммы оборота, аксессуаров и сервисов.'}
-  const base=Number.isFinite(row.payment.total) ? money(row.payment.total+(extra ?? 0)) : null
-  return {store,grade,bands,plan,fact,base,...row.scenario}
+  // Match the fixed part of the monthly estimate even on a previous API.
+  const monthly=Number.isFinite(row.monthPay) && Number.isFinite(row.forecast?.bonus)
+  const base=monthly ? money(row.monthPay-row.forecast.bonus)
+    : Number.isFinite(row.payment.total) ? money(row.payment.total+(extra ?? 0)) : null
+  const futureHours=monthly ? row.future : Number.isFinite(extra) ? row.future ?? row.scenario.hoursLeft : null
+  return {store,grade,bands,plan,fact,base,futureHours,...row.scenario}
 }
 
 // All sales inputs are cumulative monthly amounts in rubles, including both categories.
@@ -64,25 +68,27 @@ export function opportunities(model,scenario) {
   }).sort((a,b)=>b.gain-a.gain)
 }
 
-export function targetSales(model,base,goal) {
+export function targetSales(model,base,goal,start=model.fact) {
   if (!Number.isFinite(goal) || goal<=0) return {error:'Введите желаемую зарплату больше нуля.'}
-  const {fact,bands,plan}=model
-  const current=estimate(model,base,fact)
+  const {bands,plan}=model
+  const current=estimate(model,base,start)
   if (current.error || current.pay>=goal) return current
-  const [a,s]=gaps(model)
+  const [a,s]=gaps({plan,fact:start})
   const total=a+s
-  // Close the two remaining category plans in proportion. Additions are whole rubles.
-  // Never count category sales on top of turnover or roll existing sales back.
-  function sample(turnover,parts=Math.min(turnover,total)) {
+  // Keep the chosen floor for each metric. The forecast's unallocated
+  // turnover can accommodate more accessories and services before total
+  // turnover needs to rise. Booked turnover cannot be repurposed.
+  const room=Math.floor(money(current.left.turnover-current.left.accessories-current.left.services))
+  function sample(turnover,parts=Math.min(room+turnover,total)) {
     const acc=total ? Math.round(parts*a/total) : 0
     return estimate(model,base,{
-      turnover:money(fact.turnover+turnover),
-      accessories:money(fact.accessories+acc),
-      services:money(fact.services+parts-acc),
+      turnover:money(start.turnover+turnover),
+      accessories:money(start.accessories+acc),
+      services:money(start.services+parts-acc),
     })
   }
   const last=bands.at(-1)
-  let hi=Math.max(total,1,Math.ceil(plan.turnover*Math.max(1,last.start/100)-fact.turnover)+1)
+  let hi=Math.max(total,1,Math.ceil(plan.turnover*Math.max(1,last.start/100)-start.turnover)+1)
   if (last.rate===0) {
     const max=sample(hi)
     if (max.pay<goal) return {unreachable:true, maximum:max.pay}
@@ -93,6 +99,6 @@ export function targetSales(model,base,goal) {
     }
   }
   const turnover=first(0,hi,t=>sample(t).pay>=goal)
-  const parts=first(0,Math.min(turnover,total),v=>sample(turnover,v).pay>=goal)
+  const parts=first(0,Math.min(room+turnover,total),v=>sample(turnover,v).pay>=goal)
   return sample(turnover,parts)
 }

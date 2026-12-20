@@ -334,19 +334,17 @@ const storeClock = new Intl.DateTimeFormat('en-GB', {
 })
 
 export function salesWindow(date, days, store = false, now = new Date()) {
-  if (!store && !Array.isArray(days)) return { count:null, todayShare:null }
+  if (!store && !Array.isArray(days)) return { count:null, todayShare:null, calendar:null }
   const { elapsed, length } = monthProgress(date)
   const afterClose = storeCalendar.format(now) === date && +storeClock.format(now).slice(0,2) >= 21
   const weights = date.startsWith('2026-12-') ? decemberWeights : null
-  let count=0, sum=0, current=0
+  const calendar=[]
   for (let i=elapsed+Number(afterClose);i<length;i++) {
     if (!store && !isWorkShift(days[i])) continue
-    const weight = weights?.[i] ?? 1
-    count++
-    sum+=weight
-    if (i===elapsed) current=weight
+    calendar.push({ date: date.slice(0,8)+String(i+1).padStart(2,'0'), weight: weights?.[i] ?? 1 })
   }
-  return {count, todayShare:sum ? current/sum : 0}
+  const sum = calendar.reduce((total,d)=>total+d.weight,0)
+  return { calendar, count:calendar.length, todayShare:calendar[0]?.date===date ? calendar[0].weight/sum : 0 }
 }
 
 // The first import before 11:00 is the opening balance through yesterday.

@@ -7,6 +7,7 @@ import { openDatabase, readPayrollSettings } from './database.js'
 import { calculateGoals, cleanText, daysInMonth, employeeKey, parseReport, parseShift, today, validDate, validMonth } from '../src/model.js'
 import { bonusRisk } from '../src/growth.js'
 import { calculatePayroll } from '../src/payroll.js'
+import { forecastSummary, metrics as forecastMetrics } from '../src/forecast-summary.js'
 import { gameSeason } from './game.js'
 import { receiptOpening, shiftSnapshot } from '../src/pulse.js'
 
@@ -288,11 +289,24 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         const month = date.slice(0, 7)
         const report = getReport(month, date)
         const settings = readPayrollSettings(db, report?.store)
+        const schedule = getSchedule(month)
+        const payroll = calculatePayroll(report, schedule, date, settings)
+        const manager = payroll.rows.find(row => row.key === 'manager')
+        if (manager && report?.totals) {
+          // Keep the 1C forecast intact. The optional store scenario uses the same
+          // cut-off and weighted projection as the three rows in the overview.
+          const { pulse } = shiftData(report,date)
+          const summary = progressSummary(report,date,schedule,pulse.fraction,calendar)
+          const data = { reportDate:report.date, totals:report.totals, summary }
+          manager.scenario.overview = Object.fromEntries(Object.keys(forecastMetrics).map(key =>
+            [key, forecastSummary(data,key)?.base ?? null]))
+        }
         respond(response, {
-          reportDate: report?.date ?? null,
+          date, reportDate: report?.date ?? null, updatedAt: report?.updatedAt ?? null,
+          storeName: report?.store ?? '', scheduleRevision: schedule.revision,
           settings: { bands: settings.manager.bands, sellerBands: settings.seller.bands,
             region: settings.region, staffCount: settings.staffCount },
-          ...calculatePayroll(report, getSchedule(month), date, settings),
+          ...payroll,
         })
       } else if (action === 'GET /api/manage') {
         const month = url.searchParams.get('month') || today().slice(0, 7)
