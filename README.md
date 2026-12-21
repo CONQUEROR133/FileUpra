@@ -166,7 +166,7 @@ pnpm test:salary
 
 Вместо загрузки Chromium можно указать `FILEUPRA_TEST_CHROMIUM`. Все три сценария запускают свои серверы. Сборка с внешним API для этих проверок не подходит.
 
-[Verify FileUpra](.github/workflows/ci.yml) запускается для pull request и push в `main` на Ubuntu с Node 24. После установки с кэшем pnpm, `deps:report`, аудита, lint, typecheck, Vitest и сборки CI устанавливает Chromium с `--with-deps` и выполняет `test:browser`, `test:forecast` и `test:salary`.
+[Verify FileUpra](.github/workflows/ci.yml) запускается для pull request и push в `main` с Node 24. В Ubuntu после установки с кэшем pnpm, `deps:report`, аудита, lint, typecheck, Vitest и сборки CI устанавливает Chromium с `--with-deps` и выполняет `test:browser` и `test:salary`. Отдельное задание Windows запускает `test:forecast` с Chromium из Playwright. [Особенность геометрии прогноза в Linux](docs/known-issues.md).
 
 ## Деплой
 

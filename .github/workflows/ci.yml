@@ -29,5 +29,24 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser
-      - run: pnpm test:forecast
       - run: pnpm test:salary
+
+  forecast:
+    # This geometry check depends on the system UI font. See docs/known-issues.md.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@24
+          cache: true
+          install: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium --no-shell
+      - name: Run forecast with the locked Playwright browser
+        shell: pwsh
+        run: |
+          $env:FILEUPRA_TEST_CHROMIUM = node -p "require('playwright').chromium.executablePath()"
+          pnpm test:forecast
