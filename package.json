@@ -1,19 +1,21 @@
 {
   "name": "single-page-site",
-  "version": "0.25.0",
+  "version": "0.25.1",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.25.0",
+  "packageManager": "pnpm@11.29.1",
   "engines": {
-    "node": "^24.0.0 || >=26.0.0"
+    "node": "^24.0.0 || >=26.0.0",
+    "pnpm": "11.x"
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort",
     "test:forecast": "node scripts/forecast-smoke.mjs",
     "test:salary": "node scripts/salary-smoke.mjs",
-    "build": "vite build && node scripts/pack-server.mjs",
+    "build": "node scripts/pack-server.mjs && vite build",
     "preview": "vite preview --host 127.0.0.1 --strictPort",
     "start": "node --env-file-if-exists=.env server/index.js",
+    "deps:report": "pnpm list --depth 0 && pnpm why tesseract.js-core workbox-build workbox-window glob",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -p tsconfig.strict.json",
     "test": "vitest run",
@@ -25,14 +27,14 @@
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.0",
-    "playwright": "^1.65.2",
-    "typescript": "7.0.2",
-    "vite": "^8.0.0",
+    "playwright": "^1.66.1",
+    "typescript": "7.1.2",
+    "vite": "^8.4.5",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@simplewebauthn/server": "^13.3.3",
+    "@simplewebauthn/server": "^14.2.1",
     "@tesseract.js-data/rus": "^1.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

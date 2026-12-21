@@ -31,8 +31,8 @@ export default [
   },
   // These callbacks run in the page or service worker, even though their host files use Node.
   {
-    files: ['scripts/browser-smoke.mjs', 'scripts/test-schedule-image.mjs'],
-    languageOptions: { globals: { document: 'readonly', caches: 'readonly' } },
+    files: ['scripts/browser-smoke.mjs', 'scripts/passkey-smoke.mjs', 'scripts/test-schedule-image.mjs'],
+    languageOptions: { globals: { document: 'readonly', window: 'readonly', caches: 'readonly' } },
   },
   {
     files: ['vite.config.js'],

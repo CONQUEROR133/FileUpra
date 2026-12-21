@@ -40,7 +40,7 @@ try {
   page.setDefaultTimeout(5000)
   const errors=[],writes=[],reads=[]
   page.on('pageerror',err=>errors.push(err.message))
-  page.on('console',msg=>{if(msg.type()==='error')console.log(msg.text().slice(0,200))})
+  page.on('console',msg=>{if(msg.type()==='error')console.error(msg.text().slice(0,200))})
   await page.route('**/*',async route=>{
     const req=route.request()
     const {origin,pathname}=new URL(req.url())

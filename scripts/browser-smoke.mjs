@@ -2,16 +2,28 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, cp, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { installedRelease, releaseLabel } from '../server/release.js'
 import { chromium } from 'playwright'
+import { verifyPasskey } from './passkey-smoke.mjs'
 import { verifyScheduleImage } from './test-schedule-image.mjs'
 
 const data = await mkdtemp(join(tmpdir(), 'fileupra-browser-'))
 const password = randomBytes(24).toString('base64url')
+// Run the actual tablet layout outside the checkout, without node_modules.
+const root = join(data, 'app')
+for (const name of ['dist', 'server', 'src', 'package.json']) {
+  await cp(name, join(root, name), { recursive: true })
+}
+const manifest = JSON.parse(await readFile('dist/release.json', 'utf8'))
+assert.equal(installedRelease(root), releaseLabel(manifest))
+await copyFile('dist-server/webauthn.mjs', join(root, 'server/webauthn.mjs'))
+assert.equal(installedRelease(root), releaseLabel(manifest))
 const server = spawn(process.execPath, ['server/index.js'], {
+  cwd: root,
   env: { ...process.env, HOST: '127.0.0.1', PORT: '0', FILEUPRA_DATA_DIR: data,
     FILEUPRA_BACKUP_DIR: join(data, 'backups'), FILEUPRA_REMOTE_PORT: '', FILEUPRA_PASSWORD: password },
   stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true,
@@ -27,6 +39,7 @@ try {
   const base = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]
   assert.ok(base, line)
   browser = await chromium.launch({ executablePath: process.env.FILEUPRA_TEST_CHROMIUM || undefined })
+  await verifyPasskey(browser, root)
   // A failed dynamic import must not strand an authenticated user on a blank page.
   const interrupted = await browser.newContext({ serviceWorkers: 'block' })
   const retryPage = await interrupted.newPage()

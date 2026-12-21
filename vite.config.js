@@ -4,9 +4,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { scheduleOcrAssets } from './scripts/schedule-ocr-assets.js'
 import { buildRelease, releaseLabel } from './server/release.js'
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = { ...loadEnv(mode, process.cwd(), ''), ...process.env }
-  const release = buildRelease(process.cwd(), env)
+  const release = buildRelease(process.cwd(), env, command === 'build')
 
   async function attachApi(server) {
     if (mode === 'test') return

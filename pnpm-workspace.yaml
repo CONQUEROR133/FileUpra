@@ -4,3 +4,5 @@ storeDir: .pnpm-store
 # Workbox 7.4.1 requests glob 11, which has unresolved security advisories.
 overrides:
   'workbox-build@7.4.1>glob': 14.0.7
+minimumReleaseAgeExclude:
+  - vite@8.4.5
