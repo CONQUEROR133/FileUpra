@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { keys, milestone } from './earnings.js'
 import { bonusPath } from './salary-scenarios.js'
-import { formatDay, formatShort, rub, weekday } from './forecast-format.js'
+import { formatDay, formatShort, weekday } from './forecast-format.js'
+import { sumMoney } from './payroll-math.js'
 import { delta, exact, labels, number, perDay, rate, read, tone } from './salary-format.js'
+const rub = exact
 
 export function AmountField({name,label,placeholder,value,invalid,onChange,onFormat=onChange}) {
   return <label className="eg-field">{label}, ₽
@@ -55,12 +57,14 @@ function message(model,analysis,result,base,days,reportDate) {
   const lines=[
     who+' по отчёту за '+formatDay(reportDate),
     (base===null?'Премия':'Зарплата')+(model.forecast?' при текущем темпе':' по факту продаж')+' — '+rub(value(analysis.current))+'.',
-    'По сценарию — '+rub(value(result))+' ('+delta(Math.round(value(result))-Math.round(value(analysis.current)))+').',
+    'По сценарию — '+rub(value(result))+' ('+delta(sumMoney(value(result),-value(analysis.current)))+').',
   ]
   if (analysis.best) {
     const k=analysis.best.key
     lines.push(labels[k]+' — '+rate(analysis.current.rates[k])+' плана. При 100% по этому показателю можно получить '+rub(value(analysis.best.complete))+'.')
   }
+  if (model.additions?.total) lines.push('В обоих вариантах учтены дополнительные премии и отгрузки на '+exact(model.additions.total)+'.')
+  if (model.regional && !model.additions?.complete) lines.push('В отчёте нет полной разбивки доплат к премии.')
   lines.push('Осталось продать до конца месяца')
   for (const k of keys) lines.push(labels[k]+' ('+rate(result.rates[k])+') — '+exact(result.left[k])+
     (model.count>0?', в среднем '+rub(Math.ceil(result.left[k]/model.count))+' '+perDay(model):''))
@@ -117,14 +121,36 @@ function Ladder({model,analysis,base,onSelect}) {
   </details>
 }
 
+const kpiRub = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:4})
+
+function BonusSteps({model,values}) {
+  const {additions} = model
+  const rows = [
+    ['За оборот', r => <><b>{exact(r.breakdown.turnoverAward)}</b><small>× {rate(r.breakdown.factor)}</small></>],
+    ['Аксессуары', r => rate(Math.min(1,r.rates.accessories))],
+    ['Сервисы', r => rate(Math.min(1,r.rates.services))],
+    ['Множитель', r => '× '+number(r.breakdown.multiplier)],
+    ['За продажи', r => kpiRub.format(r.breakdown.kpi)+'\u00a0₽'],
+  ]
+  if (additions) {
+    rows.push(['Отгрузки', () => exact(additions.shipping)], ['Другие премии', () => exact(additions.other)])
+  }
+  rows.push(['Премия', r => <b data-bonus-total="">{exact(r.bonus)}</b>])
+  return rows.map(([name,render])=><tr key={name}>
+    <th scope="row">{name}</th>
+    {values.map((r,j)=><td key={j}>{render(r)}</td>)}
+  </tr>)
+}
+
 function Calculation({model,current,result,base}) {
-  const paths=[bonusPath(model,current),bonusPath(model,result)]
+  const paths=model.regional ? null : [bonusPath(model,current),bonusPath(model,result)]
   return <div>
     <p>Целевая премия {model.importedGrade?'из 1С':'по грейду'} — <b>{exact(model.grade)}</b>.</p>
     <table className="eg-formula" aria-label="Как каждый показатель меняет премию">
       <thead><tr><th scope="col">Расчёт</th><th scope="col">{model.forecast?'Текущий темп':'По факту'}</th><th scope="col">Сценарий</th></tr></thead>
       <tbody>
-        {['За оборот','После аксессуаров','После сервисов'].map((name,i)=><tr key={name}>
+        {model.regional ? <BonusSteps model={model} values={[current,result]}/> :
+          ['За оборот','После аксессуаров','После сервисов'].map((name,i)=><tr key={name}>
           <th scope="row">{name}</th>
           {paths.map((path,j)=>{
             const {factor,amount,loss}=path[i]
@@ -134,7 +160,8 @@ function Calculation({model,current,result,base}) {
             </td>
           })}
         </tr>)}
-        {base!==null && <tr><th scope="row">Часы и доплаты</th><td>{rub(base)}</td><td>{rub(base)}</td></tr>}
+        {!model.regional && model.additions && <tr><th scope="row">Доплаты к премии</th>{paths.map((_,j)=><td key={j}>{exact(model.additions.total)}</td>)}</tr>}
+        {base!==null && <tr><th scope="row">{model.store?'Оклад и доплаты':'Часы и доплаты'}</th><td>{rub(base)}</td><td>{rub(base)}</td></tr>}
       </tbody>
       <tfoot><tr><th scope="row">{base===null?'Премия':'Зарплата'}</th>
         {[current,result].map((r,i)=><td key={i}>{exact(base===null?r.bonus:r.pay)}</td>)}
@@ -152,8 +179,12 @@ function Explanation({model,analysis,result,base}) {
     {result.rates && <Calculation model={model} current={analysis.current} result={result} base={base}/>}
     <div>
       {model.forecast && <p>{source} В «Обзоре» темп магазина считается по календарю продаж.</p>}
-      <p>За оборот учитываем полные проценты плана. Затем умножаем премию сначала на долю выполнения плана аксессуаров, потом на долю сервисов. Каждую долю ограничиваем 100%. Суммы со знаком минус показывают снижение на каждом шаге.</p>
-      <p>Оба варианта считаем по одной шкале. Прогноз с готовой премией из 1С может отличаться.</p>
+      {model.regional ? <>
+        <p>За оборот учитываем полные проценты плана. {model.store ? 'Первые 80% не оплачиваются. С 81-го по 90-й процент каждый даёт 3% базы, с 91-го по 100-й — 7%, дальше — 1%.' : 'Каждый процент до 80% даёт 0,63% базы, с 81-го по 90-й — 2%, с 91-го по 100-й — 3%, дальше до 500% — 1%.'} Сумму округляем до копейки.</p>
+        <p>Выполнение аксессуаров и сервисов ограничиваем по отдельности 100%. Перемножаем доли и округляем общий множитель до сотых. Умножаем на сумму за оборот, добавляем отгрузки и другие премии. Округляем итог до 10 копеек.</p>
+      </> : <p>За оборот учитываем полные проценты плана. Затем умножаем премию сначала на долю выполнения плана аксессуаров, потом на долю сервисов. Каждую долю ограничиваем 100%.</p>}
+      {model.additions && <p>Другие премии учитываем один раз. Их состав виден в разделе «Как рассчитана выплата».</p>}
+      <p>Оба варианта считаем по одной шкале. {model.closed?'Исходное начисление 1С остаётся в блоке выплаты.':'Прогноз с готовой премией из 1С может отличаться.'}</p>
       {analysis.options.length>1 && <p>Если отдельно закрыть каждый план до 100%, премия изменится так.</p>}
       {analysis.options.length>1 && <ul>
         {analysis.options.map(o=><li key={o.key}>{labels[o.key]} <b className={tone(o.gain)}>{delta(o.gain)}</b></li>)}

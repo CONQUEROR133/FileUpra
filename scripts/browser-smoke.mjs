@@ -21,6 +21,7 @@ for (const name of ['dist', 'server', 'src', 'package.json']) {
 const manifest = JSON.parse(await readFile('dist/release.json', 'utf8'))
 assert.equal(installedRelease(root), releaseLabel(manifest))
 await copyFile('dist-server/webauthn.mjs', join(root, 'server/webauthn.mjs'))
+await copyFile('dist-server/payroll-math.js', join(root, 'src/payroll-math.js'))
 assert.equal(installedRelease(root), releaseLabel(manifest))
 const server = spawn(process.execPath, ['server/index.js'], {
   cwd: root,

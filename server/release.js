@@ -10,13 +10,14 @@ const apiFiles = [
   'server/game.js', 'server/index.js', 'server/payroll-schema.sql',
   'server/release.js', 'server/webauthn.mjs', 'src/earnings.js',
   'src/forecast-summary.js', 'src/growth.js', 'src/model.js', 'src/payroll.js',
-  'src/pulse.js', 'src/sales-analysis.js',
+  'src/payroll-math.js', 'src/pulse.js', 'src/sales-analysis.js',
 ]
 
 function serverFingerprint(root, packed = false) {
   const hash = createHash('sha256')
   for (const file of apiFiles) {
-    const source = packed && file === 'server/webauthn.mjs' ? 'dist-server/webauthn.mjs' : file
+    const standalone = file === 'server/webauthn.mjs' || file === 'src/payroll-math.js'
+    const source = packed && standalone ? 'dist-server/' + file.split('/').at(-1) : file
     hash.update(file).update('\0').update(readFileSync(join(root, source), 'utf8').replace(/\r\n/g, '\n')).update('\0')
   }
   return hash.digest('hex')

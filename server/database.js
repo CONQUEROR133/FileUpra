@@ -66,6 +66,13 @@ const arkhangelskGrades = [
   [20000000, 85000], [25000000, 93500], [30000000, 102000], [35000000, 110500],
 ]
 
+// «Премии», D24:E32. The reference leaves [4, 4.5) and >= 6 million open.
+const arkhangelskSellerGrades = [
+  [1000000, 25500], [1500000, 35500], [2000000, 45500], [2500000, 55500],
+  [3000000, 65500], [3500000, 75500], [4500000, 85500],
+  [5000000, 95500], [5500000, 105500],
+]
+
 export function readPayrollSettings(db, store = '') {
   const config = db.prepare('SELECT region, staff_count AS staffCount, shift_forecast_key AS shiftForecastKey FROM payroll_config WHERE id = 1').get()
   if (!config) throw new Error('В базе отсутствуют параметры мотивации.')
@@ -77,6 +84,8 @@ export function readPayrollSettings(db, store = '') {
   if (/(?:^|[^\p{L}])архангельск(?:$|[^\p{L}])/iu.test(store)) {
     config.region = 'Архангельск'
     config.manager.grades = arkhangelskGrades.map(([minimum, amount]) => ({ role: 'manager', minimum, amount }))
+    config.seller.grades = arkhangelskSellerGrades.map(([minimum, amount]) =>
+      ({ role: 'seller', minimum, maximum: minimum + 500000, amount }))
     config.manager.useStoreTotals = true
   }
   return config

@@ -108,8 +108,14 @@ function reportLayout(rows) {
   let margin = anchor?.findIndex(Boolean) ?? 0
   if (!anchor && first > 0 && firstEmployee[first + 2] && reportNumber(firstEmployee[first + 2]) === null) margin = first
   const width = (firstEmployee?.length ?? 0) - margin
-  if (receipt || header?.some(label => /^страховки$/iu.test(label))) {
-    return { margin, width, columns: detailedColumns, payoutColumn: 29 }
+  // An exact C:AY paste without headings is distinguishable from the older
+  // 31/48-column exports by the populated award, tariff and hours blocks.
+  const fullRow = !header && width === 49 && rows.some(row =>
+    row.length - margin === 49 && row[margin + 1] && row[margin + 2] &&
+    [29,30,31,32,33,35,36,39,40,41].every(i => Number.isFinite(reportNumber(row[margin + i]))) &&
+    reportNumber(row[margin + 41]) > 0)
+  if (fullRow || receipt || header?.some(label => /^страховки$/iu.test(label))) {
+    return { margin, width, columns: detailedColumns, payoutColumn: 29, fullRow }
   }
   if (width === 23 || /^премия итог$/iu.test(header?.[margin + 22])) {
     return { margin, width, columns: summaryColumns, payoutColumn: 21 }
@@ -119,9 +125,14 @@ function reportLayout(rows) {
 
 export function parseReport(text) {
   const rows = text.split(/\r\n|\n|\r/).map(clipboardCells)
-  const { margin, width, columns, payoutColumn } = reportLayout(rows)
-  const extended = columns === detailedColumns && rows.some(row =>
-    /^премия прогноз$/iu.test(row[margin + 34]) && /^сумма премии база$/iu.test(row[margin + 35]))
+  const { margin, width, columns, payoutColumn, fullRow } = reportLayout(rows)
+  const sub = columns === detailedColumns && rows.find(row =>
+    /^премия прогноз$/iu.test(row[margin + 34]) && /^сумма премии база$/iu.test(row[margin + 35]))?.slice(margin)
+  const extended = fullRow || Boolean(sub)
+  const header = rows.find(row => /^магазин$/iu.test(row[margin]))?.slice(margin)
+  const time = fullRow || (/^норма часов$/iu.test(sub?.[41]) && /^факт часов празд/iu.test(sub?.[43]))
+  const awards = fullRow || (/^отгрузки$/iu.test(sub?.[44]) && /^сумма премий$/iu.test(sub?.[45]))
+  const parts = fullRow || (/^in\s*shop$/iu.test(header?.[46]) && /^trade\s*in$/iu.test(header?.[47]))
   const employees = []
   const seen = new Set()
   let store = ''
@@ -169,6 +180,20 @@ export function parseReport(text) {
     seen.add(key)
 
     const manager = /^(?:управляющ|упр(?:[.\s]|$))/iu.test(role)
+    if (time || awards) {
+      // Do not turn malformed adjustments or hours into a silent zero.
+      const inputs = [...(time ? [39,40,41,42,43] : []), ...(awards ? [44,45] : []),
+        ...(awards && parts ? [46,47,48] : [])]
+      for (const i of inputs) {
+        if (!cells[i]) continue
+        const n = reportNumber(cells[i])
+        if (n === null || (i < 44 && n < 0)) throw new Error(
+          `Строка ${index + 1}, столбец ${margin + i + 1}. Проверьте сумму или часы в расчёте зарплаты.`)
+      }
+      if (time && reportNumber(cells[40]) !== null && reportNumber(cells[43]) > reportNumber(cells[40])) {
+        throw new Error(`Строка ${index + 1}. Праздничные часы превышают отработанные.`)
+      }
+    }
     currentEmployee = {
       name, key, role, manager, metrics: metrics(cells, index + 1, 0, columns),
       ...(columns === detailedColumns && { receipts: [] }),
@@ -181,7 +206,14 @@ export function parseReport(text) {
           total: reportNumber(cells[payoutColumn]), bonus: reportNumber(cells[payoutColumn + 1]),
         }),
         ...(extended && { hourly: reportNumber(cells[39]), worked: reportNumber(cells[40]), forecastBonus: reportNumber(cells[34]), grade: reportNumber(cells[35]) }),
-        hours: extended ? [reportNumber(cells[36]), ...[37, 38].map(i => cells[i] ? reportNumber(cells[i]) : 0)]
+        ...(time && { time: { norm: reportNumber(cells[41]), overtime: reportNumber(cells[42]), holiday: reportNumber(cells[43]) } }),
+        ...(awards && { awards: {
+          shipping: reportNumber(cells[44]), subtotal: reportNumber(cells[45]),
+          inShop: parts ? reportNumber(cells[46]) : null, tradeIn: parts ? reportNumber(cells[47]) : null,
+          special: parts ? reportNumber(cells[48]) : null, label: parts ? header?.[48]?.replaceAll('_', ' ') : null,
+          complete: Boolean(parts && (fullRow || header[48]) && cells.length >= 49),
+        } }),
+        hours: extended ? [reportNumber(cells[36]), ...[37, 38].map(i => cells[i] || time ? reportNumber(cells[i]) : 0)]
           : columns === legacyColumns ? [28, 29, 30].map(column => reportNumber(cells[column])) : [],
       },
     }

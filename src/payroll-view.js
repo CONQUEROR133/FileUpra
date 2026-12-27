@@ -28,13 +28,15 @@ const reportLink = '<a href="#report">Загрузите полный отчёт
 const entry = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`
 
 function forecastAmount(row, key) {
+  if (row.scenario?.closed) return row.metrics?.[key]?.fact
+  if (row.adjustedSales) return row.adjustedSales[key]
   const plan = row.metrics?.[key]?.plan
   const rate = row.forecast[key]
   return Number.isFinite(plan) && Number.isFinite(rate) ? plan * rate : null
 }
 
-// Some exports have sales and plans but no KPI columns. Only the chart can
-// use their ratio. The bonus and payout always come from the payroll model.
+// The API chooses the rate for the payroll policy. Charts can also show
+// sales divided by plan in older reports with no KPI columns.
 function progress(row, key) {
   const { plan, fact } = row.metrics?.[key] ?? {}
   return row.actual[key] ?? (plan > 0 && Number.isFinite(fact) ? fact / plan : null)
@@ -70,6 +72,7 @@ function plans(row) {
 
 function forecastSummary(row, result) {
   const { payment, monthPay, future, forecast } = row
+  if (row.scenario?.closed) return '<p>Месяц завершён. Будущих смен и продаж нет.</p>'
   if (!Number.isFinite(payment.forecast)) {
     if (!Number.isFinite(forecast.bonus) && result.dayOne && row.key === 'manager') return '<p>Прогноз для управляющего появится со второго дня месяца.</p>'
     if (!Number.isFinite(forecast.bonus) && result.needsSchedule && row.key !== 'manager' && rateKeys.every(k => row.forecast[k] == null)) {
@@ -93,14 +96,23 @@ function explanation(row, result) {
   const { payment, sources, scenario, kpiSources } = row
   const manager = row.key === 'manager'
   const grade = scenario?.grade ?? row.grade
+  const extra = scenario?.additions
   const breakdown = hourColumns.filter(([key]) => Number.isFinite(payment[key]))
   const origin = index => sources?.[index] === '1С' ? '1С' : 'расчёт'
   const rows = [
     ...breakdown.map(([key,label]) => entry(label, rub(payment[key]))),
     Number.isFinite(grade) && entry('Целевая премия', rub(grade)),
+    Number.isFinite(row.computed?.turnoverAward) && entry('За оборот', rub(row.computed.turnoverAward)),
+    Number.isFinite(row.computed?.multiplier) && entry('Множитель категорий', decimal.format(row.computed.multiplier)),
+    extra && entry('Отгрузки', rub(extra.shipping)),
+    extra && entry('Другие премии всего', rub(extra.other)),
+    ...[['inShop',extra?.inShop],['Trade in',extra?.tradeIn],[extra?.label || 'Дополнительная премия',extra?.special]]
+      .filter(([,amount])=>Number.isFinite(amount)).map(([label,amount])=>entry('в том числе '+escapeHtml(label), rub(amount))),
+    Number.isFinite(row.computed?.bonus) && sources?.[0]==='1С' && entry('Премия · по формуле', rub(row.computed.bonus)),
     Number.isFinite(row.actual.bonus) && entry('Премия · '+origin(0), rub(row.actual.bonus)),
-    Number.isFinite(row.forecast.bonus) && entry('Прогноз премии · '+origin(1), rub(row.forecast.bonus)),
-    Number.isFinite(payment.forecast) && entry('С прогнозом премии, без будущих смен', rub(payment.forecast)),
+    Number.isFinite(row.forecastKpi) && entry('Прогноз KPI · 1С', rub(row.forecastKpi)),
+    !scenario?.closed && Number.isFinite(row.forecast.bonus) && entry('Прогноз премии · '+origin(1), rub(row.forecast.bonus)),
+    !scenario?.closed && Number.isFinite(payment.forecast) && entry('С прогнозом премии, без будущих смен', rub(payment.forecast)),
     row.future > 0 && Number.isFinite(row.monthPay) && entry('Сверх отчёта · '+decimal.format(row.future)+'\u00a0ч', rub(row.monthPay-payment.forecast)),
   ].filter(Boolean)
   const notes = [
@@ -113,7 +125,8 @@ function explanation(row, result) {
       ? 'Из всех часов по графику вычитаем отработанные часы из 1С. Остаток оплачиваем по тарифу без будущих доплат.'
       : 'В отчёте нет числа отработанных часов. Считаем смены после даты отчёта по тарифу 1С без будущих доплат.'),
     kpiSources && 'Прогноз по категориям — '+rateKeys.map((_,i) => rateHeaders[i].toLowerCase()+' ('+escapeHtml(kpiSources[i])+')').join(', ')+'.',
-    result.settings.staffCount && 'Штат магазина — '+escapeHtml(String(result.settings.staffCount))+' чел.',
+    scenario?.regional ? 'Грейд продавца при отсутствии базы в 1С зависит от количества продавцов с планом и доли плановых часов с учётом коэффициента.' :
+      result.settings.staffCount && 'Штат магазина — '+escapeHtml(String(result.settings.staffCount))+' чел.',
   ]
   return `<details class="pay-info">
     <summary>${Number.isFinite(payment.actual) ? 'Как рассчитана выплата' : 'Какие данные нужны для расчёта'}</summary>
@@ -199,8 +212,8 @@ function performanceTable(phase, title, rows) {
   return table(`payroll-${phase}`, title, headers, rows, row => {
     const cells = rateKeys.map((key, index) => {
       const actual = phase === 'actual'
-      const rate = actual ? progress(row, key) : row.forecast[key]
       const amount = actual ? row.metrics?.[key]?.fact : forecastAmount(row, key)
+      const rate = actual ? progress(row, key) : row.adjustedSales ? amount / row.metrics[key].plan : row.forecast[key]
       return `<td class="pay-rate" data-label="${rateHeaders[index]}">
         <span>${format(amount, wholeRubles)}</span>${Number.isFinite(rate) ? `<small>${format(rate, percent)}</small>` : ''}</td>`
     })
@@ -328,7 +341,7 @@ export function renderPayroll(container, { api, dateLabel }) {
       summary.innerHTML = employeeSummary(row, result)
       game.querySelector('[data-scenario-person]').textContent = nameOf(row)
       const last = new Date(Date.UTC(+reportDate.slice(0,4),+reportDate.slice(5,7),0))
-      game.querySelector('[data-scenario-time]').textContent = 'Прогноз на '+reportDay.format(last)
+      game.querySelector('[data-scenario-time]').textContent = (row.scenario?.closed ? 'Итог на ' : 'Прогноз на ')+reportDay.format(last)
       void showPlanner()
       for (const button of output.querySelectorAll('[data-employee]')) {
         button.setAttribute('aria-current', String(Number(button.dataset.employee) === index))

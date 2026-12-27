@@ -2,7 +2,7 @@
 
 ## Запуск на SM-T870
 
-Для разработки нужны Node.js 24 LTS и pnpm из поля `packageManager`. SQLite входит в Node.js как `node:sqlite`. Выполните `pnpm install --frozen-lockfile`, `pnpm test` и `pnpm build`. На планшет достаточно перенести `dist`, `server`, `src`, `scripts`, `package.json` и `ecosystem.config.cjs`. Для установки без node_modules замените в копии для планшета `server/webauthn.mjs` на `dist-server/webauthn.mjs` из этой же сборки. Сохраните действующий файл `.env`.
+Для разработки нужны Node.js 24 LTS и pnpm из поля `packageManager`. SQLite входит в Node.js как `node:sqlite`. Выполните `pnpm install --frozen-lockfile`, `pnpm test` и `pnpm build`. На планшет достаточно перенести `dist`, `server`, `src`, `scripts`, `package.json` и `ecosystem.config.cjs`. Для установки без node_modules замените в копии для планшета `server/webauthn.mjs` на `dist-server/webauthn.mjs`, а `src/payroll-math.js` на `dist-server/payroll-math.js` из этой же сборки. Сохраните действующий файл `.env`.
 
 При первой установке в Termux установите PM2 командой `npm install -g pm2`, затем выполните `sh scripts/start-termux.sh` из каталога проекта. Скрипт запрашивает WakeLock и запускает сервер под PM2. Для проверки используйте `pm2 status fileupra` и `pm2 logs fileupra --lines 20`. Для действующей установки проверьте имя и cwd через `pm2 describe`. При другом имени процесса не запускайте второй экземпляр через этот скрипт. Сохраните параметры запуска, обновите проверку версии в Termux:Boot, проверьте синтаксис через `sh -n` и перезапустите действующий процесс командой `pm2 restart <имя>`. После перезапуска потребуется войти заново.
 
@@ -26,7 +26,7 @@ pnpm test:forecast
 pnpm test:salary
 ```
 
-Браузерный тест копирует сборку во временный каталог, проверяет оба отпечатка и запускает сервер со встроенным WebAuthn и временной SQLite. На устройстве из корня выполните `node --input-type=module -e "import {installedRelease} from './server/release.js'; console.log(installedRelease('.'))"`. Сравните с версией и первыми 12 знаками SHA в `dist/release.json`. При `unverified`, `+local` или отсутствии SHA остановите выпуск и проверьте комплект. Запускайте его до сборки Pages с внешним адресом. В журнал выпуска внесите SHA, версию, ссылку на запуск Pages и дату установки сервера. В подвале страницы видна версия клиента, после входа — версия API. Суффикс `+local` обозначает сборку из рабочей копии с изменениями. При переносе сохраняйте `dist/release.json` вместе с другими файлами сборки.
+Браузерный тест копирует сборку во временный каталог, проверяет оба отпечатка и запускает сервер со встроенными WebAuthn, Decimal и временной SQLite. На устройстве из корня выполните `node --input-type=module -e "import {installedRelease} from './server/release.js'; console.log(installedRelease('.'))"`. Сравните с версией и первыми 12 знаками SHA в `dist/release.json`. При `unverified`, `+local` или отсутствии SHA остановите выпуск и проверьте комплект. Запускайте его до сборки Pages с внешним адресом. В журнал выпуска внесите SHA, версию, ссылку на запуск Pages и дату установки сервера. В подвале страницы видна версия клиента, после входа — версия API. Суффикс `+local` обозначает сборку из рабочей копии с изменениями. При переносе сохраняйте `dist/release.json` вместе с другими файлами сборки.
 
 ## Внешний снимок
 

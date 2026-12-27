@@ -1,5 +1,6 @@
 import { sheetHeading } from './view-utils.js'
-import { multiplier } from './payroll.js'
+import { bonusParts } from './payroll-math.js'
+import { exact } from './salary-format.js'
 
 const money = v => Number.isFinite(v) ? v.toLocaleString('ru-RU',{maximumFractionDigits:0})+' ₽' : '—'
 const pct = n => Number.isFinite(n) ? n.toLocaleString('ru-RU',{maximumFractionDigits:2})+'%' : '—'
@@ -64,7 +65,8 @@ export function calculator(root, result, draft) {
   el.open = Boolean(draft.open)
   el.innerHTML = `<summary>Премия управляющего</summary>
     <p>Меняйте проценты выполнения плана магазина. ${Number.isFinite(manager.grade)
-      ? 'Целевая премия — '+money(manager.grade)+'.' : 'Для расчёта премии нужен грейд управляющего.'}</p>
+      ? 'Целевая премия — '+exact(manager.grade)+'.' : 'Для расчёта премии нужен грейд управляющего.'}
+      ${manager.scenario?.additions?.total ? 'Отгрузки и другие премии — '+exact(manager.scenario.additions.total)+'.' : ''}</p>
     <div class="pay-sliders">
       ${Object.entries(metrics).map(([key,label]) => `<label class="slide">${label}<output></output>
         <input type="range" min="0" max="${key === 'turnover' ? 200 : 120}" value="${draft[key] ?? 100}"
@@ -81,10 +83,11 @@ export function calculator(root, result, draft) {
       return Number(input.value)/100
     })
     const { plan, fact } = manager.metrics?.turnover ?? {}
-    const rate = multiplier(t, result.settings.bands)
     const gap = v => plan > 0 && Number.isFinite(fact) ? money(Math.max(0,plan*v-fact)) : '—'
-    const bonus = Number.isFinite(manager.grade) ? manager.grade*rate*Math.min(1,a)*Math.min(1,b) : null
-    el.querySelector('[data-sum]').innerHTML = amount('Премия по сценарию',money(bonus))+amount('Осталось продать',gap(t))
+    const model = { regional:result.settings.region==='Архангельск', ...manager.scenario, grade:manager.grade, bands:result.settings.bands }
+    const bonus = Number.isFinite(manager.grade)
+      ? bonusParts(model, { turnover:t, accessories:a, services:b }).bonus : null
+    el.querySelector('[data-sum]').innerHTML = amount('Премия по сценарию',exact(bonus))+amount('Осталось продать',gap(t))
     const next = [.81,.9,1,1.05,1.1,1.2].find(x => x > t)
     el.querySelector('[data-next]').textContent = !(plan > 0 && Number.isFinite(fact))
       ? 'Загрузите план и факт оборота магазина, чтобы увидеть остаток продаж.'

@@ -1,52 +1,34 @@
-import { earningsModel, estimate, keys, money } from './earnings.js'
-import { multiplier } from './payroll.js'
+import { earningsModel, estimate, fitSales, keys, money, projectedSales } from './earnings.js'
+import { goalAt, paceAt, sumMoney } from './payroll-math.js'
+export { fitSales, minimumTurnover } from './earnings.js'
 
 const amounts = fn => Object.fromEntries(keys.map(key => [key, fn(key)]))
-const categories = keys.slice(1)
 const finite = Number.isFinite
 const sameSales = (a,b) => keys.every(k => a[k] === b[k])
-
-// Round a threshold up to the nearest kopeck. Otherwise a fractional plan can
-// put e.g. a 100% selection one kopeck below the next whole turnover step.
-const threshold = value => Math.ceil(Number((value*100).toPrecision(15))) / 100
-
-export function minimumTurnover(model, sales) {
-  return money(model.fact.turnover + categories.reduce((sum,k) => sum + sales[k] - model.fact[k], 0))
-}
-
-// A category replaces part of the future basket where possible. If it no
-// longer fits, grow turnover only by the shortfall. Manual sums use the
-// strict validator in estimate() instead, so that typing never changes a field.
-export function fitSales(model, requested) {
-  const sales = amounts(k => money(Math.max(model.fact[k], requested[k])))
-  sales.turnover = Math.max(sales.turnover, minimumTurnover(model, sales))
-  return sales
-}
 
 export function plannerModel(row, settings) {
   const model = earningsModel(row, settings)
   if (model.error) return model
-  const projected = keys.every(k => finite(row.forecast?.[k]))
-    ? amounts(k => threshold(row.forecast[k]*model.plan[k])) : null
-  const forecast = projected && fitSales(model, projected)
-  const overview = model.store && keys.every(k => finite(model.overview?.[k]))
+  const projected = projectedSales(model, row.forecast)
+  const forecast = projected?.sales ?? null
+  const overview = !model.closed && model.store && keys.every(k => finite(model.overview?.[k]))
     ? fitSales(model, model.overview) : null
   return {
     ...model, forecast, overview,
-    adjusted: Boolean(projected && !sameSales(projected, forecast)),
+    adjusted: projected?.adjusted ?? false,
     canChangePace: Boolean(forecast && model.count !== 0 && keys.some(k => forecast[k] > model.fact[k])),
   }
 }
 
 export function atPercent(model, key, percent) {
-  return Math.max(model.fact[key], threshold(model.plan[key]*percent/100))
+  return Math.max(model.fact[key], goalAt(model.plan[key],percent))
 }
 
 export function atPace(model, key, change) {
   const fact = model.fact[key]
   const remaining = model.forecast?.[key] - fact
   if (!(remaining > 0) || !finite(change)) return null
-  return money(fact + remaining*Math.max(0,100+change)/100)
+  return paceAt(fact, model.forecast[key], change)
 }
 
 export function paceChange(model, key, sales) {
@@ -119,17 +101,16 @@ export function scenarioPresets(model, analysis) {
   return list
 }
 
-// Sequential amounts, not independent losses. Keep full precision between
-// multipliers and use the exact same final estimate as the salary header.
+// The first category is illustrative. The final KPI always uses the same
+// joint multiplier as the calculator, before any fixed awards are added.
 export function bonusPath(model, result) {
-  const { turnover, accessories, services } = result.rates
-  const factor = multiplier(turnover,model.bands)
-  const earned = model.grade*factor
+  const { accessories, services } = result.rates
+  const { factor, turnoverAward:earned, kpi } = result.breakdown
   const after = earned*Math.min(1,accessories)
   return [
     {factor, amount:money(earned)},
-    {factor:Math.min(1,accessories), amount:money(after), loss:money(money(earned)-money(after))},
-    {factor:Math.min(1,services), amount:result.bonus, loss:money(money(after)-result.bonus)},
+    {factor:Math.min(1,accessories), amount:money(after), loss:sumMoney(money(earned),-money(after))},
+    {factor:Math.min(1,services), amount:money(kpi), loss:sumMoney(money(after),-money(kpi))},
   ]
 }
 

@@ -32,9 +32,11 @@ db.close()
 settings.shiftForecastKey = employeeKey(sellers[4][1])
 const calculatePayroll = (report, schedule, date) => compute(report, schedule, date, settings)
 
-test('Архангельск — границы всех грейдов управляющего и независимость ставок продавцов', () => {
+test('Архангельск — границы грейдов управляющего и независимость региональных настроек', () => {
   assert.equal(north.region, 'Архангельск')
-  assert.deepEqual(north.seller, settings.seller)
+  assert.deepEqual(north.seller.bands, settings.seller.bands)
+  assert.equal(north.seller.grades[0].amount, 25500)
+  assert.equal(settings.seller.grades[0].amount, 30000)
   const report = parseReport([supervisor, ...sellers, total].map(row => row.join('\t')).join('\n'))
   report.storeRates.turnover = 100
   const plans = [5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30, 35]
@@ -42,6 +44,7 @@ test('Архангельск — границы всех грейдов упра
   for (const [i, plan] of plans.entries()) {
     for (const delta of [-1, 0, 1]) {
       report.totals.turnover.plan = plan * 1e6 + delta
+      for (const k of ['turnover','accessories','services']) report.totals[k].fact = report.totals[k].plan
       const manager = compute(report, null, date, north).rows.at(-1)
       assert.equal(manager.actual.bonus, amounts[delta < 0 ? i - 1 : i] ?? 0)
     }
@@ -63,6 +66,9 @@ test('Архангельск — прогноз от итоговой строк
   assert.equal(manager().forecast.bonus.toFixed(2), '0.00')
   for (const [turnover, expected] of [[80.99, 0], [90, 20655], [95.99, 44752.5], [110, 75735]]) {
     report.storeRates = { turnover, accessories: 90, services: 90 }
+    report.totals.turnover.fact = Math.round(turnover * 200000)
+    report.totals.accessories.fact = 1800000
+    report.totals.services.fact = 900000
     assert.ok(Math.abs(manager().actual.bonus - expected) < 1e-8)
   }
 })
@@ -191,17 +197,20 @@ test('Короткая 1С — без премии и с её прогнозом
     short({0:shop,1:'Руководитель',2:'Управляющий',21:30000}),
     short({0:shop,1:'Сотрудник',2:'Продавец',3:160,4:1,5:1000000,6:800000,7:80,8:95,
       13:2000,14:1800,15:90,16:75,17:1000,18:800,19:80,20:90,21:'12345,67',22:'1234,56'}),
+    short({0:shop,1:'Второй',2:'Продавец',3:160,4:1,5:9000000,6:1200000}),
     short({0:'Итого',5:10000000,6:2000000,7:20,8:90,15:50,16:90,19:50,20:80}),
   ].join('\n'))
   const calculate = ()=>compute(report,null,'2026-12-12',north).rows
-  const [seller,manager] = calculate()
+  const [seller,,manager] = calculate()
   assert.equal(seller.payment.actual,12345.67)
   assert.equal(seller.payment.total,11111.11)
   assert.equal(seller.payment.regular,null)
   assert.equal(seller.payment.overtime,null)
   assert.equal(seller.payment.holiday,null)
   assert.ok(Number.isFinite(seller.forecast.bonus))
-  assert.equal(seller.payment.forecast,11111.11+seller.forecast.bonus)
+  // The forecast says 75% for accessories, but 90% is already booked.
+  assert.equal(seller.forecast.bonus,66061.2)
+  assert.equal(seller.payment.forecast,77172.31)
   assert.equal(manager.actual.bonus,0)
   assert.equal(manager.payment.total,30000)
   assert.equal(manager.payment.forecast,30000+manager.forecast.bonus)

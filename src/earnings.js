@@ -1,7 +1,29 @@
-import { results } from './payroll.js'
+import { bonusParts, money, salesAt, sumMoney } from './payroll-math.js'
 
 export const keys = ['turnover','accessories','services']
-export const money = n => Math.round(n*100)/100
+export { money }
+const amounts = fn => Object.fromEntries(keys.map(key => [key,fn(key)]))
+
+export function minimumTurnover({fact}, sales) {
+  return sumMoney(fact.turnover, sales.accessories, -fact.accessories, sales.services, -fact.services)
+}
+
+// Future category sales can use room in the future basket, never the past.
+export function fitSales(model, requested) {
+  const sales = amounts(k => money(Math.max(model.fact[k], requested[k])))
+  sales.turnover = Math.max(sales.turnover, minimumTurnover(model, sales))
+  return sales
+}
+
+// Use the very same kopeck targets in the API and in the simulator, including
+// forecasts below already booked sales and rounded percentages near a step.
+export function projectedSales(model, rates) {
+  if (model.closed || !keys.every(k => Number.isFinite(rates?.[k]) && model.plan?.[k] > 0 &&
+    Number.isFinite(model.fact?.[k]) && model.fact[k] >= 0)) return null
+  const raw = amounts(k => salesAt(model.plan[k], rates[k]))
+  const sales = fitSales(model, raw)
+  return { sales, adjusted: keys.some(k => sales[k] !== raw[k]) }
+}
 const take = (metrics,field)=>Object.fromEntries(keys.map(k=>[k,metrics?.[k]?.[field]]))
 export function earningsModel(row,settings) {
   const store=row.key==='manager'
@@ -14,24 +36,25 @@ export function earningsModel(row,settings) {
     return {error:'Для расчёта нужны положительные планы и фактические суммы оборота, аксессуаров и сервисов.'}
   // Match the fixed part of the monthly estimate even on a previous API.
   const monthly=Number.isFinite(row.monthPay) && Number.isFinite(row.forecast?.bonus)
-  const base=monthly ? money(row.monthPay-row.forecast.bonus)
-    : Number.isFinite(row.payment.total) ? money(row.payment.total+(extra ?? 0)) : null
+  const base=monthly ? sumMoney(row.monthPay,-row.forecast.bonus)
+    : Number.isFinite(row.payment.total) ? sumMoney(row.payment.total,extra ?? 0) : null
   const futureHours=monthly ? row.future : Number.isFinite(extra) ? row.future ?? row.scenario.hoursLeft : null
-  return {store,grade,bands,plan,fact,base,futureHours,...row.scenario}
+  return {store,grade,bands,plan,fact,base,futureHours,regional:settings.region==='Архангельск',...row.scenario}
 }
 
 // All sales inputs are cumulative monthly amounts in rubles, including both categories.
 export function estimate(model,base,sales) {
-  const {plan,fact,bands,grade}=model
+  const {plan,fact}=model
   if (!Number.isFinite(base) || base<0) return {error:'Укажите оплату без премии за месяц.'}
   if (!keys.every(k=>Number.isFinite(sales[k]))) return {error:'Заполните три суммы продаж за месяц.'}
-  const left=Object.fromEntries(keys.map(k=>[k,money(sales[k]-fact[k])]))
+  const left=Object.fromEntries(keys.map(k=>[k,sumMoney(sales[k],-fact[k])]))
   if (keys.some(k=>left[k]<0)) return {error:'Сумма за месяц не может быть меньше уже проданного.'}
-  if (money(left.accessories+left.services)>left.turnover)
+  if (sumMoney(left.accessories,left.services)>left.turnover)
     return {error:'Аксессуары и сервисы входят в оборот. Увеличьте оборот или уменьшите суммы категорий.'}
   const rates=Object.fromEntries(keys.map(k=>[k,sales[k]/plan[k]]))
-  const bonus=money(results(rates,grade,bands).bonus)
-  return {sales, rates, left, bonus, pay:money(base+bonus)}
+  const breakdown=bonusParts(model,rates,sales)
+  const bonus=money(breakdown.bonus)
+  return {sales, rates, left, breakdown, bonus, pay:sumMoney(base,bonus)}
 }
 
 // First integer satisfying a monotone test. Do not interpolate across whole KPI steps.

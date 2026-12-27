@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
 import { estimate, keys, money } from './earnings.js'
+import { sumMoney } from './payroll-math.js'
 import { changeTarget, minimumTurnover, paceChange, withPace } from './salary-scenarios.js'
 import { formatShort, rub } from './forecast-format.js'
 import { change, delta, exact, labels, number, perDay, rate, read, tone } from './salary-format.js'
@@ -76,12 +77,12 @@ function MetricOptions({model, metric, sales, result, onChange, mode}) {
     if (changeMode==='percent' && updated[metric] > model.plan[metric]*level/100+.011) return []
     if (changeMode==='pace' && Math.abs(paceChange(model,metric,updated)-level)>.05) return []
     const sample = estimate(model,0,updated)
-    return [{level, sample, increase: Math.round(sample.bonus)-Math.round(result.bonus)}]
+    return [{level, sample, increase: sumMoney(sample.bonus,-result.bonus)}]
   })
   return <div className="eg-options">
     <div>
       <h3>{labels[metric]} за месяц · {exact(sales[metric])}</h3>
-      {Number.isFinite(gap) && <p>{gap===0 ? 'По прогнозу' : delta(Math.round(gap))+' к прогнозу'}
+      {Number.isFinite(gap) && <p>{gap===0 ? 'По прогнозу' : delta(gap)+' к прогнозу'}
         {pace!==null && ' · темп '+change(pace)}</p>}
       <p>{metric==='turnover' ? 'Минимум с учётом факта и выбранных категорий — '+exact(min)+'.'
         : 'При выполнении свыше 100% множитель категории остаётся равным единице.'}</p>
@@ -92,10 +93,10 @@ function MetricOptions({model, metric, sales, result, onChange, mode}) {
       <div className="eg-variants">
         {options.map(({level,increase,sample})=><button type="button" key={level}
           data-level={level} onClick={()=>onChange(metric,level,changeMode)}
-          title={labels[metric]+', премия '+rub(sample.bonus)}>
+          title={labels[metric]+', премия '+exact(sample.bonus)}>
           <b>{changeMode==='pace'?change(level):level+'%'}</b>
           <span className={tone(increase)}>{delta(increase)}</span>
-          <span className="visually-hidden">{labels[metric]}, премия {rub(sample.bonus)}</span>
+          <span className="visually-hidden">{labels[metric]}, премия {exact(sample.bonus)}</span>
         </button>)}
       </div>
     </div>}

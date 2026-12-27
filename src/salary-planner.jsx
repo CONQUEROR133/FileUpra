@@ -3,8 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { daysInMonth } from './model.js'
 import { estimate, keys, targetSales } from './earnings.js'
 import { analysePotential, changeTarget, plannerModel, scenarioPresets, shiftTargets } from './salary-scenarios.js'
-import { formatDay, rub } from './forecast-format.js'
-import { byMetric, delta, labels, number, objectNames, perDay, periods, rate, read, tone } from './salary-format.js'
+import { formatDay } from './forecast-format.js'
+import { sumMoney } from './payroll-math.js'
+import { byMetric, delta, exact as rub, labels, number, objectNames, perDay, periods, rate, read, tone } from './salary-format.js'
 import { SalesControls } from './salary-controls.jsx'
 import { PlannerDetails, AmountField } from './salary-details.jsx'
 import './earnings.css'
@@ -23,7 +24,7 @@ function presetLabel(item, model) {
 function Comparison({model,analysis,result,bonusOnly,active,choice,children}) {
   const current = payValue(analysis.current,bonusOnly)
   const value = payValue(result,bonusOnly)
-  const gain = Math.round(value)-Math.round(current)
+  const gain = Number.isFinite(value) ? sumMoney(value,-current) : null
   const title = active?.key && active.key!=='all' ? labels[active.key]+' на '+active.percent+'%'
     : active?.id==='stretch' ? 'Оборот от '+active.percent+'%'
     : active?.id==='overview' ? 'Как в «Обзоре»' : choice==='goal' ? 'По вашей цели' : 'По сценарию'
@@ -74,8 +75,9 @@ function Reason({model,analysis,bonusOnly}) {
   const origin = model.forecast ? 'По прогнозу' : 'По факту'
   const what = bonusOnly ? 'премия' : 'зарплата'
   if (model.count === 0) return <>
-    <h3>{model.store ? 'Месяц завершён' : 'По графику смен больше нет'}</h3>
-    <p>Можно сравнить варианты за месяц. {model.store ? 'Торговых дней не осталось.' : <>Если смены добавились, <a href="#schedule">проверьте график</a>.</>}</p>
+    <h3>{model.closed || model.store ? 'Месяц завершён' : 'По графику смен больше нет'}</h3>
+    <p>{model.closed ? 'Слева расчёт по итоговым продажам. Справа можно проверить, как изменился бы доход при другом выполнении плана.'
+      : model.store ? 'Торговых дней не осталось.' : <>Можно сравнить варианты за месяц. Если смены добавились, <a href="#schedule">проверьте график</a>.</>}</p>
   </>
   if (!suggestion) return <>
     <h3>Достигнут предел премии</h3>
@@ -91,11 +93,11 @@ function Reason({model,analysis,bonusOnly}) {
   const { key, complete } = best
   const needsTurnover = key !== 'turnover' && complete.sales.turnover > current.sales.turnover
   const threshold = model.bands.find(band => band.rate > 0)?.start
-  const blocked = key === 'turnover' && !current.bonus && current.rates.turnover*100 < threshold+1
-  const gain = Math.round(payValue(complete,bonusOnly))-Math.round(payValue(current,bonusOnly))
+  const blocked = key === 'turnover' && !current.breakdown.kpi && current.rates.turnover*100 < threshold+1
+  const gain = sumMoney(payValue(complete,bonusOnly),-payValue(current,bonusOnly))
   return <>
-    <h3>{blocked ? 'Премия начнётся с '+(threshold+1)+'% оборота'
-      : key !== 'turnover' && current.rates[key]===0 ? 'Пока нет '+(key==='services'?'сервисов':'аксессуаров')+', премия 0 ₽'
+    <h3>{blocked ? 'Премия за продажи начнётся с '+(threshold+1)+'% оборота'
+      : key !== 'turnover' && current.rates[key]===0 ? 'Пока нет '+(key==='services'?'сервисов':'аксессуаров')+', премия за продажи 0 ₽'
       : key === 'turnover' ? 'Премию ограничивает оборот' : labels[key]+' снижают премию'}</h3>
     <p>{origin} {rate(current.rates[key])} плана. Если закрыть {objectNames[key]} на 100%{needsTurnover ? ' и увеличить оборот' : ''}, {what} составит <b>{rub(payValue(complete,bonusOnly))}</b> <span className="eg-up">({delta(gain)})</span>.</p>
   </>
@@ -117,13 +119,19 @@ function ScenarioInfo({row,model,analysis,bonusOnly,custom,report}) {
   const official = row.monthPay ?? row.payment.forecast
   const pay = bonusOnly ? row.forecast.bonus : official
   const showReport = imported && Number.isFinite(pay) && !custom &&
-    Math.round(pay) !== Math.round(payValue(analysis.current,bonusOnly))
+    pay !== payValue(analysis.current,bonusOnly)
+  const gap = row.sources?.[0]==='1С' && Number.isFinite(row.computed?.bonus)
+    ? sumMoney(row.actual.bonus,-row.computed.bonus) : 0
   return <div className="eg-sources">
     <span>{bonusOnly ? 'Пока показана только премия. Укажите оплату за месяц ниже.'
       : custom ? 'Часы и доплаты заданы вручную для обоих вариантов.'
+      : model.store ? 'Оклад и доплаты — '+rub(model.base)+'.'
       : 'Часы и доплаты — '+rub(model.base)+(model.futureHours>0 ? ', включая ещё '+number(model.futureHours)+' ч по графику.'
         : model.futureHours===0 ? ', все часы учтены.' : ', без будущих смен.')}</span>
-    <span>Обе суммы по шкале {model.store?'управляющего':'продавца V2'}.</span>
+    {Boolean(model.additions?.total) && <span>В премию включено ещё <b>{rub(model.additions.total)}</b> по отчёту.</span>}
+    {gap!==0 && <span data-bonus-gap="">По факту продаж премия в 1С <b>{rub(row.actual.bonus)}</b>, по формуле <b>{rub(row.computed.bonus)}</b>. Разница 1С с расчётом {delta(gap)}.</span>}
+    {model.regional && !model.additions?.complete && <span data-missing-additions="">Выгрузка неполная. Для учёта всех доплат <a href="#report">загрузите отчёт 1С</a> с двумя строками заголовков до столбца AY.</span>}
+    {model.additions?.mismatch && <span>Доплаты по видам расходятся с итогом 1С. В расчёте использована сумма расшифровки AW–AY.</span>}
     {showReport && <span data-official-forecast="">{bonusOnly?'Прогноз премии 1С':'С премией из 1С'} — <b>{rub(pay)}</b>.</span>}
     {Date.parse(report.date)-Date.parse(report.reportDate)>86400000 &&
       <span>Продажи после {formatDay(report.reportDate)} пока не учтены.</span>}
@@ -189,7 +197,7 @@ function Planner({row,model,report,draft}) {
       </div>
     </Comparison>
     <ScenarioInfo row={row} model={model} analysis={analysis} bonusOnly={bonusOnly} custom={state.base!==undefined} report={report}/>
-    {!model.forecast && <p className="eg-notice">Не хватает прогноза продаж. Сравниваем с фактом из отчёта. <a href="#report">Проверьте данные 1С</a> и <a href="#schedule">график</a>.</p>}
+    {!model.forecast && !model.closed && <p className="eg-notice">Не хватает прогноза продаж. Сравниваем с фактом из отчёта. <a href="#report">Проверьте данные 1С</a> и <a href="#schedule">график</a>.</p>}
     {model.adjusted && <p className="eg-notice">Прогноз скорректирован с учётом уже проданного и суммы категорий в обороте.</p>}
     {model.count==null && <p className="eg-notice"><a href="#schedule">Заполните график</a>, чтобы рассчитать продажи на смену.</p>}
     <div className="eg-presets">
@@ -226,10 +234,10 @@ function Planner({row,model,report,draft}) {
         </div>}
       </div>
       <details className="eg-base" open={model.base===null || undefined}>
-        <summary>Часы и доплаты <b>{base===null?'Указать сумму':rub(base)}</b></summary>
+        <summary>{model.store?'Оклад и доплаты':'Часы и доплаты'} <b>{base===null?'Указать сумму':rub(base)}</b></summary>
         <AmountField name="base" label="Оплата за месяц без премии" value={baseText} placeholder="Сумма за весь месяц"
           invalid={state.base!==undefined && base===null} onChange={base=>update({base})}/>
-        <p>Сложите оплату всех смен и доплаты за месяц. Сумма применяется в обоих вариантах.</p>
+        <p>Укажите оплату за месяц с переработками и праздниками. Отгрузки и дополнительные премии сюда не входят. Сумма применяется в обоих вариантах.</p>
         {state.base!==undefined && <button type="button" onClick={()=>update({base:undefined})}>Вернуть сумму из отчёта</button>}
       </details>
     </div>

@@ -18,6 +18,7 @@ export default defineConfig(({ mode, command }) => {
 
   return {
     base: './',
+    test: { exclude: ['**/node_modules/**', '**/.git/**', '**/.pnpm-store/**'] },
     define: { __FILEUPRA_CLIENT_RELEASE__: JSON.stringify(releaseLabel(release)) },
     server: {
       fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/browser-access.json', '**/*.sqlite*'] },

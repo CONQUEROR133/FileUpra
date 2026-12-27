@@ -1,12 +1,16 @@
 import { build } from 'vite'
 
-await build({
-  configFile: false,
-  ssr: { noExternal: true },
-  build: {
-    ssr: 'server/webauthn.mjs',
-    target: 'node24',
-    outDir: 'dist-server',
-    rolldownOptions: { output: { entryFileNames: 'webauthn.mjs', codeSplitting: false } },
-  },
-})
+// Each standalone module replaces its source at the same path on Termux.
+for (const [source, file] of [['server/webauthn.mjs', 'webauthn.mjs'], ['src/payroll-math.js', 'payroll-math.js']]) {
+  await build({
+    configFile: false,
+    ssr: { noExternal: true },
+    build: {
+      ssr: source,
+      target: 'node24',
+      outDir: 'dist-server',
+      emptyOutDir: file === 'webauthn.mjs',
+      rolldownOptions: { output: { entryFileNames: file, codeSplitting: false } },
+    },
+  })
+}

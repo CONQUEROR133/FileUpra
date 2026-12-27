@@ -1,6 +1,6 @@
 # FileUpra · УПРА
 
-[Выпуск 0.25.1 от 21 декабря 2026 года](CHANGELOG.md)
+[Выпуск 0.25.2 от 27 декабря 2026 года](CHANGELOG.md)
 
 [Открыть УПРА](https://conqueror133.github.io/FileUpra/) · [Запуск](#быстрый-старт) · [Настройки](#переменные-окружения) · [Тесты](#проверки-и-тесты) · [Деплой](#деплой) · [Решение проблем](#решение-проблем)
 
@@ -57,7 +57,7 @@
 | [src/model.js](src/model.js), [sales-analysis.js](src/sales-analysis.js), [payroll.js](src/payroll.js), [earnings.js](src/earnings.js) | Импорт 1С, цели, сверка чеков, выплаты и оценка премий |
 | [server/](server/) | HTTP, сеансы, ключи доступа, игровая логика, SQLite, схема выплат и версия API |
 | [public/](public/), [vite.config.js](vite.config.js) | Иконки, относительные пути, локальный API, PWA, OCR и метка выпуска |
-| [scripts/](scripts/), [test/](test/) | Упаковка WebAuthn, Termux, внешние снимки, тестовые данные, Playwright и тесты Vitest |
+| [scripts/](scripts/), [test/](test/) | Упаковка WebAuthn и модуля выплат, Termux, внешние снимки, тестовые данные, Playwright и тесты Vitest |
 | [docs/](docs/), [.github/workflows/](.github/workflows/) | Правила, инструкции выпуска, зависимости и границы проверки типов, проверки и публикация |
 | [pnpm-workspace.yaml](pnpm-workspace.yaml), [pnpm-lock.yaml](pnpm-lock.yaml) | Параметры установки, исключение для `glob`, зафиксированное дерево пакетов |
 | `.data/`, `dist/`, `dist-server/` | Локальное состояние по умолчанию и результаты сборки. В Git не входят |
@@ -125,7 +125,7 @@
 pnpm build
 ```
 
-Сначала [pack-server.mjs](scripts/pack-server.mjs) собирает автономный модуль входа по ключу `dist-server/webauthn.mjs` для Node 24. Затем Vite создаёт `dist/` с интерфейсом, иконками, PWA, OCR и `release.json`. В нём записаны отпечатки API для установки с зависимостями и для планшета. Точкой запуска сервера остаётся `server/index.js`.
+Сначала [pack-server.mjs](scripts/pack-server.mjs) собирает для Node 24 автономные модули входа по ключу и расчёта выплат. Затем Vite создаёт `dist/` с интерфейсом, иконками, PWA, OCR и `release.json`. В нём записаны отпечатки API для установки с зависимостями и для планшета. Точкой запуска сервера остаётся `server/index.js`.
 
 | Задача | Команда | Адрес по умолчанию |
 | --- | --- | --- |
@@ -173,7 +173,7 @@ pnpm test:salary
 ### Сервер и локальный клиент
 
 1. Сохраните предыдущий выпуск и проверьте резервную копию. Из одного коммита выполните проверки и `pnpm build` с пустым `VITE_API_URL`.
-2. В установке с зависимостями запустите `pnpm start` из корня. Для планшета без `node_modules` перенесите `dist/`, `server/`, `src/`, `scripts/`, `package.json` и `ecosystem.config.cjs`. В **копии для установки** положите собранный `dist-server/webauthn.mjs` на место `server/webauthn.mjs`. Сохраните локальный `.env` и данные устройства.
+2. В установке с зависимостями запустите `pnpm start` из корня. Для планшета без `node_modules` перенесите `dist/`, `server/`, `src/`, `scripts/`, `package.json` и `ecosystem.config.cjs`. В **копии для установки** положите `dist-server/webauthn.mjs` на место `server/webauthn.mjs` и `dist-server/payroll-math.js` на место `src/payroll-math.js`. Сохраните локальный `.env` и данные устройства.
 3. На устройстве с Node можно выполнить `node --env-file-if-exists=.env server/index.js`. Для новой установки Termux с PM2 используйте `sh scripts/start-termux.sh` и проверьте `pm2 status fileupra`. Скрипт запрашивает WakeLock и запускает один экземпляр из [конфигурации PM2](ecosystem.config.cjs).
 4. Откройте приложение, войдите, проверьте версии клиента и API внизу страницы, контрольный отчёт и график. Опубликованный клиент и сервер обновляются отдельно. При переносе сохраняйте `dist/release.json` вместе со сборкой.
 
