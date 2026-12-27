@@ -133,8 +133,12 @@ try {
   assert.ok(await numeric(pay)>=157000)
   await box.getByRole('button',{name:'Сохранить темп'}).click()
   await amount('goal').fill('170000')
+  const shifts=box.locator('.eg-days tbody tr')
+  assert.equal(await shifts.count(),0)
   await box.locator('.eg-calendar summary').click()
-  assert.equal(await box.locator('.eg-days tbody tr').count(),9)
+  // The native toggle event mounts the rows after the click has completed.
+  await shifts.first().waitFor({state:'visible'})
+  assert.equal(await shifts.count(),9)
   await box.locator('.eg-share summary').click()
   assert.match(await box.locator('.eg-copy textarea').inputValue(),/170.520/)
   await box.locator('.eg-share .button').click()
