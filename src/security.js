@@ -14,7 +14,7 @@ export function security(api,reset,enter){
   if(supported){
     const btn=document.createElement('button')
     btn.type='button';btn.className='button button-quiet';btn.textContent='Войти по ключу устройства'
-    login.querySelector('form').append(btn)
+    login.querySelector('[data-login-status]').before(btn)
     btn.onclick=async()=>{
       btn.disabled=true
       try{enter(await useKey(false))}catch{login.querySelector('[data-login-status]').textContent='Ключ не подтверждён. Войдите по паролю.'}
@@ -31,6 +31,8 @@ export function security(api,reset,enter){
       <button class="preference" type="button" role="switch" data-theme>Тёмная тема</button>
       <button class="preference" type="button" role="switch" data-density>Компактный вид</button>
       <div data-devices><p role="status">Загружаем список устройств…</p></div>`
+    // The settings item disappears with the popover. Return focus to its visible trigger.
+    document.querySelector('.menu-toggle')?.focus({preventScroll:true})
     dialog.showModal()
     dialog.scrollTop=0
     for(const [key,selector] of [['night','theme'],['compact','density']]){

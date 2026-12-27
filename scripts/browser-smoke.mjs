@@ -10,6 +10,7 @@ import { installedRelease, releaseLabel } from '../server/release.js'
 import { chromium } from 'playwright'
 import { verifyPasskey } from './passkey-smoke.mjs'
 import { verifyScheduleImage } from './test-schedule-image.mjs'
+import { checkDisclosure, checkViewport } from './interaction-checks.mjs'
 
 const data = await mkdtemp(join(tmpdir(), 'fileupra-browser-'))
 const password = randomBytes(24).toString('base64url')
@@ -170,6 +171,7 @@ try {
   await page.locator('#growth .sp-team > summary').click()
   await page.locator('#growth .sp-person > summary').click()
   await page.locator('#growth .sp-person .sp-meter').first().waitFor()
+  await checkDisclosure(page.locator('.gr-person summary').first())
   await page.locator('.gr-person summary').first().click()
   await page.locator('.gr-person[open] .gr-below').first().waitFor()
   assert.equal(await page.locator('#growth select').count(),1)
@@ -178,7 +180,7 @@ try {
   const checkWidth=async()=>{
     for (const width of [320,390,768,1440]) {
       await page.setViewportSize({width,height:844})
-      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+      await checkViewport(page,width)
     }
   }
   await checkWidth()
@@ -250,6 +252,7 @@ try {
     assert.equal(await control.getAttribute('aria-checked'), initial)
   }
   await page.locator('.sheet[open] form button').click()
+  await page.locator('.menu-toggle:focus').waitFor({timeout:1500})
   await navigate('game')
   await page.locator('.gm-hero').waitFor({timeout:6000})
   assert.equal(await page.locator('[data-player] option').count(),2)
@@ -353,7 +356,7 @@ try {
     const cells=page.locator('.pay-wages tr').filter({has:page.locator('[aria-current=true]')}).locator('td')
     assert.ok(await cells.count()>=5)
     assert.ok(await cells.evaluateAll(items=>items.every((item,i)=>!i || item.offsetTop>items[i-1].offsetTop)))
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+    await checkViewport(page,width)
   }
   await page.setViewportSize({width:390,height:844})
   await navigate('schedule')
@@ -393,8 +396,10 @@ try {
   await page.waitForFunction(() => document.querySelector('.shift-input')?.value === '8')
   assert.equal(await tools.evaluate(el => el.open), false)
   assert.equal(await page.locator('[data-remove="0"]').isVisible(), false)
+  const firstDay = await shifts.first().boundingBox()
   await tools.locator('summary').click()
   assert.equal(await page.locator('[data-remove="0"]').isVisible(), true)
+  assert.ok(Math.abs((await shifts.first().boundingBox()).x-firstDay.x)<1, 'Opening tools moved the day columns')
   await page.locator('[data-reset]').click()
   await page.locator('#schedule .reset-dialog[open]').waitFor()
   await page.keyboard.press('Escape')

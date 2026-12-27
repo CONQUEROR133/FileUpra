@@ -185,7 +185,6 @@
   .context [data-updated]::before { display: none; }
   [data-open-brief] { padding-inline: 8px; }
 }
-@media(prefers-reduced-motion: reduce) { .button { transition: none; } }
 
 /* Settings keep device history available without obscuring display options. */
 .preferences { width: min(536px,100% - 32px); }

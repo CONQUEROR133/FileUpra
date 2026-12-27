@@ -47,7 +47,7 @@ function Line({points, field, y, className}) {
 }
 
 function Point({x,y,kind}) {
-  return <i className={'fc-dot '+kind} style={{left:x/W*100+'%',top:y/H*100+'%'}} />
+  return <i className={'fc-dot '+kind} style={{'--x':x/W*100+'cqw','--y':y/H*100+'cqh'}} />
 }
 
 const describe = point => [
@@ -90,7 +90,8 @@ export function SalesChart({model,mode,setMode}) {
     const box=event.currentTarget.getBoundingClientRect()
     const position=(event.clientX-box.left)/box.width
     const index=bars?Math.floor(position*length):Math.round(position*(length-1))
-    setHover(1+Math.min(length-1,Math.max(0,index)))
+    const selected=1+Math.min(length-1,Math.max(0,index))
+    if(selected!==hover) setHover(selected)
   }
   function keyboard(event) {
     const next={ArrowLeft:active.day-1,ArrowDown:active.day-1,ArrowRight:active.day+1,
@@ -147,10 +148,10 @@ export function SalesChart({model,mode,setMode}) {
         {labels.map(p=><span key={p.day} className={'fc-label'+(p.day===day?' fc-now':'')}
           style={{left:p.x/W*100+'%'}}>{p.day}</span>)}
         {hover!==null && <>
-          <span className="fc-crosshair" style={{left:active.x/W*100+'%'}}/>
+          <span className="fc-crosshair" style={{transform:'translateX('+active.x/W*100+'cqw)'}}/>
           {(active.estimate!=null || active.actual!=null) &&
             <Point x={active.x} y={y(active.estimate??active.actual)} kind="fc-current"/>}
-          <div className="fc-tooltip" style={{'--pointer':active.x/W*100+'%', '--offset':active.x>W/2?'calc(-1 * var(--tip) - 10px)':'10px'}}>
+          <div className="fc-tooltip" style={{'--pointer':active.x/W*100+'cqw', '--offset':active.x>W/2?'calc(-1 * var(--tip) - 10px)':'10px'}}>
             <b>{formatDay(active.date)}</b>
             {active.actual!=null && <div>Факт <strong>{rub(active.actual)}</strong></div>}
             {active.missing && <div>Нет данных о продажах</div>}

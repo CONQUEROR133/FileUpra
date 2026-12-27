@@ -63,12 +63,10 @@
 .gr-priority {font-size:.8125rem}
 .gr-person summary::after,.gr-help summary::before {
   content:'';width:8px;height:8px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;
-  transform:rotate(45deg);margin:0 4px 4px;
+  transform:translateY(-2px) rotate(45deg);margin:0 4px;
 }
 .gr-person summary::after {grid-column:2;grid-row:1/3}
-.gr-person[open] summary::after,.gr-help[open] summary::before {transform:rotate(225deg);margin-bottom:-4px}
-.gr-person[open] .gr-priority,.gr-person[open] .gr-preview {display:none}
-.gr-person[open] summary {row-gap:0}
+.gr-person[open] summary::after,.gr-help[open] summary::before {transform:translateY(2px) rotate(225deg)}
 .gr-person[open] .gr-name,.gr-person summary:hover .gr-name {color:var(--focus)}
 .gr-preview,.gr-priority {grid-column:1}
 .gr-details {border-radius:8px;background:var(--page);padding:16px;margin:0 0 16px}

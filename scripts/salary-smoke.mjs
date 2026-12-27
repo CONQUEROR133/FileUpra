@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import { examplePayroll } from './salary-fixture.mjs'
+import { checkDisclosure, checkDrag, checkViewport } from './interaction-checks.mjs'
 
 const dir=resolve('dist')
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.webmanifest':'application/manifest+json'}
@@ -83,9 +84,10 @@ try {
           ((!n.matches('.eg-body') && n.scrollWidth-n.clientWidth>2) ||
             n.getBoundingClientRect().right>card.right+1 || n.getBoundingClientRect().left<card.left-1))
         .map(n=>n.tagName+'.'+n.className+' '+(n.scrollWidth-n.clientWidth)+'px '+n.innerText?.slice(0,45))
-      return {pageWidth:document.documentElement.scrollWidth,overflow}
+      return overflow
     })
-    assert.deepEqual(layout,{pageWidth:width,overflow:[]},width+'px '+JSON.stringify(layout))
+    await checkViewport(page,width)
+    assert.deepEqual(layout,[],width+'px '+JSON.stringify(layout))
   }
   const select=async index=>{
     await pick.selectOption(String(index))
@@ -229,6 +231,26 @@ try {
   assert.match(await box.locator('[data-metric=services] output').innerText(),/^64,2/)
   for (const width of widths) await checkLayout(width)
   assert.deepEqual(reads,['/api/payroll'])
+  await select(0)
+  await page.setViewportSize({width:1024,height:1030})
+  await checkDrag(slider('services'))
+  await select(1)
+  await page.setViewportSize({width:1440,height:1030})
+  await checkDisclosure(box.locator('.eg-info > summary'))
+  await checkDrag(slider('accessories'))
+  const turnoverOptions=box.locator('[data-metric=turnover] button')
+  await turnoverOptions.click()
+  const percent=box.locator('[data-percent=turnover]')
+  await percent.fill('230')
+  await percent.press('Enter')
+  assert.equal(await slider('turnover').inputValue(),'230')
+  await checkDrag(slider('turnover'))
+  await turnoverOptions.click()
+  await page.setViewportSize({width:390,height:844})
+  await box.locator('[data-mode=pace]').click()
+  await checkDrag(slider('services'))
+  await page.locator('.pay-tools > .extra summary').click()
+  for (const range of await page.locator('.slide input').all()) await checkDrag(range)
   await select(0)
   const refresh=async()=>{
     const response=page.waitForResponse(r=>r.url().endsWith('/api/payroll'))

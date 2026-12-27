@@ -20,12 +20,10 @@ function ChangeArrow({gap}) {
 
 function Pace({change,onChange,inputRef}) {
   const alt=tempo(change)
-  const width=Math.abs(change)*1.25
-  const range={ '--start':Math.min(50,50+change*1.25)+'%', '--width':width+'%' }
-  return <div className="fc-pace" style={range}>
+  return <div className="fc-pace">
     <div><label htmlFor="forecast-pace">Изменение темпа</label><output htmlFor="forecast-pace">{alt}</output></div>
     <div className="fc-range">
-      <span aria-hidden="true" />
+      <span aria-hidden="true" style={{'--pace':change/40}}/>
       <input ref={inputRef} id="forecast-pace" type="range" min="-40" max="40" step="1" value={change}
         aria-valuetext={change===0?'Текущий темп':alt+' к текущему темпу'}
         onChange={event=>onChange(Number(event.target.value))} onDoubleClick={()=>onChange(0)}/>
@@ -150,8 +148,8 @@ function Calendar({model}) {
         <td>{rub(d.need)}</td>
         <td className="fc-strip-cell">
           <div className="fc-strip" aria-hidden="true">
-            <i style={{width:Math.max(0,d.sales??0)/max*100+'%'}}/>
-            <b style={{left:d.need/max*100+'%'}}/>
+            <i style={{transform:'scaleX('+Math.max(0,d.sales??0)/max+')'}}/>
+            <b style={{transform:'translateX('+d.need/max*100+'cqw)'}}/>
           </div>
         </td>
         <td className="fc-number">{rub(d.sales)}</td>

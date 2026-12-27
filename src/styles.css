@@ -29,6 +29,7 @@
   color: var(--ink);
   background: var(--page);
   scroll-padding-block: 16px;
+  scrollbar-gutter: stable;
 }
 :root.night {
   color-scheme: dark;
@@ -69,13 +70,14 @@ button, input, select, textarea { font: inherit; }
 button, input, select, textarea, a, summary { -webkit-tap-highlight-color: transparent; }
 button, a, summary { touch-action: manipulation; }
 button, summary, select { cursor: pointer; }
-button:disabled { cursor: default; }
+:is(button, input, select, textarea):disabled { cursor: default; }
 input, select, textarea {
   min-width: 0; max-width: 100%; min-height: 44px; padding: 8px 12px;
   border: 1px solid var(--rule); border-radius: 8px;
   color: var(--ink); background: var(--paper);
 }
 input[type="checkbox"] { min-height: auto; accent-color: var(--focus); }
+input[type="range"]:enabled { cursor: pointer; touch-action: pan-y pinch-zoom; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .field { min-width: 0; display: grid; gap: 4px; color: var(--muted); font-size: .875rem; }
@@ -85,7 +87,6 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   color: var(--ink); background: var(--paper); font-size: .875rem; font-weight: 550;
   line-height: 1.35; text-align: center; text-decoration: none;
-  transition: background-color var(--ease), color var(--ease), border-color var(--ease);
 }
 .icon-button { padding: 0; width: 44px; flex: none; }
 .button-primary { color: var(--paper); background: var(--accent); border-color: transparent; }
@@ -110,6 +111,13 @@ dialog {
   scroll-padding-top: 68px; overflow-wrap: anywhere;
 }
 dialog::backdrop { background: var(--scrim); }
+/* Loading more content or opening a disclosure must not move the close button. */
+.preferences, .personal, .sa-brief, .sales-dialog, #login {
+  --dialog-top: clamp(24px, 50dvh - 20rem, 15dvh);
+  margin-block: var(--dialog-top) auto;
+  max-height: calc(100dvh - var(--dialog-top) - 16px);
+}
+.sheet, .image-dialog, #login { scrollbar-gutter: stable; }
 .sheet-head {
   position: sticky; z-index: 4; top: calc(0px - var(--pad));
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -126,18 +134,34 @@ dialog::backdrop { background: var(--scrim); }
 .reset-actions .button-danger:hover:enabled { color: var(--negative); border-color: currentColor; }
 @media (max-width: 600px) {
   .sheet { width: 100%; margin: auto 0 0; max-height: 95dvh; border: 0; border-radius: 16px 16px 0 0; padding-bottom: calc(var(--pad) + env(safe-area-inset-bottom)); }
+  .sheet:is(.preferences, .personal, .sa-brief) { margin-top: 5dvh; border-radius: 16px; }
   .sheet-head { padding-block: 4px; }
   .sheet-head h2 { font-size: 1.125rem; }
 }
 
 /* No second page behind login. */
-#login { width: min(384px,100% - 32px); padding: 28px; }
+#login { --dialog-top: max(16px, 50dvh - 10rem); width: min(384px,100% - 32px); padding: 28px; }
 #login::backdrop { background: var(--page); }
 #login-title { display: flex; gap: 12px; align-items: center; font-size: 1.5rem; line-height: 1.25; }
 #login-title svg { color: var(--chart); }
 #login .field { margin: 24px 0 16px; }
 #login input, #login .button { width: 100%; min-height: 48px; }
-#login [role=status]:empty { display: none; }
-#login [role=status] { font-size: .875rem; color: var(--negative); margin-block: 12px; }
+#login [role=status] { font-size: .875rem; color: var(--negative); margin: 0; }
+#login [role=status]:not(:empty) { margin-top: 12px; }
 #login button+button { margin-top: 8px; }
-@media (prefers-reduced-motion: reduce) { .button, .icon-button { transition: none; } }
+
+:where(button:enabled, summary, .rail-link):active { opacity: .8; }
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, select, summary, .rail-link, .sales-link, .shift-input) {
+    transition: color var(--ease), background-color var(--ease), border-color var(--ease), opacity var(--ease);
+  }
+  summary::before, summary::after, .eg-table th i { transition: transform var(--ease); }
+  /* Do not keep a dismissed top-layer element visible during the next click. */
+  dialog[open], dialog[open]::backdrop, #app-menu:popover-open { animation: reveal var(--ease); }
+  details[open]::details-content { animation: reveal var(--ease); }
+}
+@keyframes reveal { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  /* Cancel transitions already in progress when the preference changes. */
+  *, *::before, *::after { transition-property: none; }
+}

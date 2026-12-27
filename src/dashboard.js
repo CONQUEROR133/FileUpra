@@ -127,8 +127,8 @@ export function renderGoals(root,api,loggedIn) {
           ${closeIcon}
         </button>
       </form>
-      <p class="sales-notice" data-forecast-status role="status" hidden></p>
       <div id="forecast"></div>
+      <p class="sales-notice" data-forecast-status role="status" hidden></p>
     </dialog>
     <section class="surface" data-staff aria-labelledby="staff-targets" hidden>
       <div class="row-title"><h2 id="staff-targets">Цели сотрудников</h2>

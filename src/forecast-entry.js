@@ -38,8 +38,8 @@ export function setupForecast(root, getReport) {
     if (!Object.hasOwn(metrics,key) || !getReport()?.summary) return
     metric=key
     title.textContent=metrics[key]
-    dialog.scrollTop=0
     if (!dialog.open) dialog.showModal()
+    container.scrollTop=0
     if (render) {
       showFreshness()
       return update()

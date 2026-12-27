@@ -35,26 +35,31 @@ function ExactTarget({model,metric,sales,mode,min,onChange}) {
   </form>
 }
 
-function TargetRange({model, metric, mode, sales, onChange}) {
+function TargetRange({model, metric, mode, sales, rangeMax, onChange}) {
   const relative = mode==='pace'
   const value = relative ? paceChange(model,metric,sales) : sales[metric]*100/model.plan[metric]
   if (value==null) return <span className="eg-no-pace">Нет темпа. Задайте цель в процентах плана.</span>
   const floor = metric==='turnover' ? minimumTurnover(model,sales) : model.fact[metric]
   const min = Math.floor(relative ? paceChange(model,metric,{[metric]:floor}) : floor*100/model.plan[metric])
   const forecast = (model.forecast?.[metric]??0)*100/model.plan[metric]
+  // Use the native step for the scale too. Rounded kopecks may put 140% just above 140.
+  // Keep the extended scale when dragging back from a high manual target.
+  // Home must reach the left edge even if the exact sales floor is e.g. 46.7%.
+  const sliderValue = sales[metric]===floor ? min : Math.round(value)
   const max = Math.max(relative ? 100 : metric==='turnover' ? 150 : 120,
-    relative ? 0 : Math.ceil((forecast+15)/10)*10, min+10, Math.ceil(value/10)*10)
+    relative ? 0 : Math.ceil((forecast+15)/10)*10, min+10, Math.ceil(sliderValue/10)*10, rangeMax ?? 0)
   const marker = relative ? 0 : 100
   const position = n => Math.min(100,Math.max(0,100*(n-min)/(max-min)))
   const shown = relative ? change(value) : rate(sales[metric]/model.plan[metric])
   const id = 'salary-'+metric
   return <div className="eg-target">
-    <div className="eg-rail" style={{'--progress':position(Math.round(value))+'%','--mark':position(marker)+'%'}}>
-      <span aria-hidden="true" className={marker>min && marker<max ? 'eg-mark' : ''}/>
-      <input id={id} type="range" min={min} max={max} step="1" value={Math.round(value)} data-slider={metric}
+    <div className="eg-rail">
+      <span aria-hidden="true" className={marker>min && marker<max ? 'eg-mark' : ''}
+        style={{'--progress':position(sliderValue)/100,'--mark':position(marker)+'%'}}/>
+      <input id={id} type="range" min={min} max={max} step="1" value={sliderValue} data-slider={metric}
         aria-label={labels[metric]+(relative ? ', изменение темпа' : ', выполнение плана')}
         aria-valuetext={shown+(relative?' к текущему темпу':' плана')+', '+exact(sales[metric])+' за месяц'}
-        onChange={event=>onChange(metric,Number(event.target.value),mode)}/>
+        onChange={event=>onChange(metric,Number(event.target.value),mode,max)}/>
     </div>
     <output htmlFor={id} aria-live="off">{shown}</output>
   </div>
@@ -103,7 +108,7 @@ function MetricOptions({model, metric, sales, result, onChange, mode}) {
   </div>
 }
 
-export function SalesControls({model, sales, result, mode, last, focus, setMode, onChange, onPace, nextDay, today}) {
+export function SalesControls({model, sales, result, mode, last, focus, rangeMax, setMode, onChange, onPace, nextDay, today}) {
   const [detail,setDetail] = useState(null)
   const relative = mode==='pace'
   const average = model.count>0
@@ -129,9 +134,9 @@ export function SalesControls({model, sales, result, mode, last, focus, setMode,
     </div>}
     <table className="eg-table" aria-label="План продаж и влияние на зарплату">
       <thead><tr>
-        <th scope="col">Показатель</th><th scope="col">Факт за месяц</th>
-        {model.forecast && <th scope="col">Прогноз</th>}
-        <th scope="col">{relative?'Изменение темпа':'Цель по плану'}</th>
+        <th scope="col">Показатель</th><th scope="col" className="eg-fact">Факт за месяц</th>
+        {model.forecast && <th scope="col" className="eg-outlook">Прогноз</th>}
+        <th scope="col" className="eg-control">{relative?'Изменение темпа':'Цель по плану'}</th>
         <th scope="col">Ещё продать</th>
         {average && <th scope="col">{model.store?'В день':'В смену'}</th>}
       </tr></thead>
@@ -161,16 +166,17 @@ export function SalesControls({model, sales, result, mode, last, focus, setMode,
             </td>}
             <td className="eg-control">
               <span className="eg-mobile">{relative?'Темп':'Цель'}</span>
-              <TargetRange model={model} metric={metric} sales={sales} onChange={onChange} mode={mode}/>
+              <TargetRange model={model} metric={metric} sales={sales} onChange={onChange} mode={mode}
+                rangeMax={focus===metric ? rangeMax : undefined}/>
             </td>
             <td className="eg-left" title={exact(left)}>
               <span className="eg-mobile">Ещё продать</span>
               {left===0 ? <span className="eg-up">Выполнено</span> : rub(Math.ceil(left))}
-              {extra>0 && result.sales && <small data-above="">{delta(extra)} к прогнозу</small>}
+              {model.forecast && <small data-above="">{extra>0 && result.sales ? delta(extra)+' к прогнозу' : ''}</small>}
             </td>
             {average && <td className="eg-average"><span className="eg-mobile">В среднем {perDay(model)}</span>
               {rub(Math.ceil(left/model.count))}
-              {nextDay && left>0 && <small>{nextDay.date===today ? 'Сегодня' : formatShort(nextDay.date)} · {rub(nextDay[metric])}</small>}</td>}
+              {nextDay && <small>{left>0 && <>{nextDay.date===today ? 'Сегодня' : formatShort(nextDay.date)} · {rub(nextDay[metric])}</>}</small>}</td>}
           </tr>
           <tr id={id} hidden={!open} className="eg-expanded"><td colSpan={4+Number(average)+Number(!!model.forecast)}>
             {open && result.sales && <MetricOptions model={model} metric={metric} sales={sales} result={result} onChange={onChange} mode={mode}/>}

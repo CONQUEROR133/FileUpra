@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'vite'
 import { seedForecast } from './forecast-fixture.mjs'
+import { checkBox, checkDisclosure, checkDrag } from './interaction-checks.mjs'
 
 const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
 const executablePath=process.env.FILEUPRA_TEST_CHROMIUM || (existsSync(chrome)?chrome:undefined)
@@ -159,6 +160,10 @@ try{
   assert.match(await view.locator('.fc-offer').innerText(),/\+67\s175/)
   assert.equal(await pace.inputValue(),'14')
   assert.equal(await summary.innerText(),before,'A scenario must not change actual sales or the official forecast')
+  await checkDisclosure(view.locator('.fc-how summary'))
+  await checkDrag(pace)
+  await pace.fill('14')
+  await checkAmount(963425)
   await checkTable(543570,546995)
   const [download]=await Promise.all([page.waitForEvent('download'),view.locator('.fc-export').click()])
   const contents=await readFile(await download.path(),'utf8')
@@ -213,6 +218,11 @@ try{
   }
   await checkTable(543570,546995)
   await fits(320,dialog)
+  await view.locator('.fc-days tfoot').evaluate(el=>el.scrollIntoView({block:'end'}))
+  assert.ok(await view.evaluate(el=>el.scrollTop>0))
+  await close()
+  await open('accessories')
+  assert.equal(await view.evaluate(el=>el.scrollTop),0)
   await view.locator('.fc-days summary').click()
   await page.setViewportSize({width:780,height:880})
   await page.evaluate(()=>document.documentElement.classList.add('night'))
@@ -220,8 +230,11 @@ try{
   await page.evaluate(()=>document.documentElement.classList.remove('night'))
   // A transient failure must be visible inside the modal, even while the user is editing.
   const alert=dialog.locator('[data-forecast-status]')
+  await pace.scrollIntoViewIfNeeded()
+  const beforeNotice=await pace.boundingBox()
   await page.route(goalsUrl,r=>r.fulfill({status:503,json:{error:'Временный сбой'}}),{times:1})
   await alert.waitFor({timeout:10000})
+  await checkBox(pace,beforeNotice)
   assert.match(await alert.innerText(),/последним загруженным данным/)
   assert.equal(await pace.inputValue(),'14')
   await checkAmount(963425)
@@ -233,6 +246,7 @@ try{
   await page.route(goalsUrl,r=>r.fulfill({json:next}),{times:1})
   await page.waitForResponse(goalsUrl,{timeout:10000})
   await alert.waitFor({state:'hidden'})
+  await checkBox(pace,beforeNotice)
   const baseAfter=Math.round(next.totals.accessories.fact/next.summary.share)
   const expected=417430+Math.round((baseAfter-417430)*1.14)
   await view.getByText(/417\s430/).first().waitFor()
@@ -258,6 +272,7 @@ try{
   assert.match(await home.locator('[data-formula]').innerText(),/12,2895/)
   assert.match(await home.locator('[data-formula]').innerText(),/−598/)
   await home.locator('[data-calculation] summary').click()
+  await checkDisclosure(home.locator('[data-fold="pace"] summary'))
   await home.locator('[data-fold="pace"] summary').click()
   assert.match(await home.locator('[data-fold="pace"]').innerText(),/Качество продаж/)
   await home.locator('[data-fold="pace"] summary').click()

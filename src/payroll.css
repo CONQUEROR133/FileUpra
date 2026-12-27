@@ -87,10 +87,10 @@
 .phase-switch { display: flex; padding: 4px; border-radius: 10px; background: var(--quiet); }
 .phase-switch button {
   min-height: 36px; min-width: 0; padding: 4px 16px; border: 0; border-radius: 6px;
-  background: transparent; color: var(--muted); font-size: .875rem; font-weight: 550;
+  background: transparent; color: var(--muted); font-size: .875rem; font-weight: 600;
 }
 .phase-switch [aria-pressed=true] {
-  background: var(--paper); color: var(--ink); font-weight: 600;
+  background: var(--paper); color: var(--ink);
   box-shadow: 0 0 0 1px var(--hairline);
 }
 .phase-switch button:focus-visible { outline-offset: 0; }

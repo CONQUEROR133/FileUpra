@@ -72,27 +72,46 @@ export function calculator(root, result, draft) {
         <input type="range" min="0" max="${key === 'turnover' ? 200 : 120}" value="${draft[key] ?? 100}"
           name="${key}" aria-label="${label}"></label>`).join('')}
     </div>
-    <div data-sum class="numbers" role="status"></div><p data-next></p>`
+    <div data-sum class="numbers" role="status">
+      ${amount('Премия по сценарию','')}${amount('Осталось продать','')}
+    </div><p data-next></p>`
   root.append(el)
   el.ontoggle = () => { if (el.isConnected) draft.open = el.open }
+  const [bonusValue, gapValue] = el.querySelectorAll('[data-sum] strong')
+  const hint = el.querySelector('[data-next]')
+  const { plan, fact } = manager.metrics?.turnover ?? {}
+  const gap = v => plan > 0 && Number.isFinite(fact) ? money(Math.max(0,plan*v-fact)) : '—'
+  const model = { regional:result.settings.region==='Архангельск', ...manager.scenario, grade:manager.grade, bands:result.settings.bands }
+  function read(input) {
+    const text = input.value+'%'
+    input.previousElementSibling.value = text
+    input.setAttribute('aria-valuetext',text)
+    draft[input.name] = Number(input.value)
+  }
   function draw() {
-    const [t,a,b] = [...el.querySelectorAll('input')].map(input => {
-      input.previousElementSibling.textContent = input.value+'%'
-      input.setAttribute('aria-valuetext', input.value+'%')
-      draft[input.name] = Number(input.value)
-      return Number(input.value)/100
-    })
-    const { plan, fact } = manager.metrics?.turnover ?? {}
-    const gap = v => plan > 0 && Number.isFinite(fact) ? money(Math.max(0,plan*v-fact)) : '—'
-    const model = { regional:result.settings.region==='Архангельск', ...manager.scenario, grade:manager.grade, bands:result.settings.bands }
+    const t = draft.turnover/100
     const bonus = Number.isFinite(manager.grade)
-      ? bonusParts(model, { turnover:t, accessories:a, services:b }).bonus : null
-    el.querySelector('[data-sum]').innerHTML = amount('Премия по сценарию',exact(bonus))+amount('Осталось продать',gap(t))
+      ? bonusParts(model, { turnover:t, accessories:draft.accessories/100, services:draft.services/100 }).bonus : null
+    const total = exact(bonus)
+    if (bonusValue.textContent !== total) bonusValue.textContent = total
+  }
+  function drawTurnover() {
+    const t = draft.turnover/100
+    gapValue.textContent = gap(t)
     const next = [.81,.9,1,1.05,1.1,1.2].find(x => x > t)
-    el.querySelector('[data-next]').textContent = !(plan > 0 && Number.isFinite(fact))
+    const message = !(plan > 0 && Number.isFinite(fact))
       ? 'Загрузите план и факт оборота магазина, чтобы увидеть остаток продаж.'
       : next ? `До ${pct(next*100)} плана по обороту осталось продать на ${gap(next)}.` : 'У премии нет верхнего ограничения.'
+    if (hint.textContent !== message) hint.textContent = message
   }
-  el.oninput = draw
+  for (const input of el.querySelectorAll('input')) {
+    read(input)
+    input.oninput = () => {
+      read(input)
+      draw()
+      if (input.name === 'turnover') drawTurnover()
+    }
+  }
   draw()
+  drawTurnover()
 }

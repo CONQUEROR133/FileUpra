@@ -23,7 +23,8 @@
 .schedule-editor .empty-state { border-top: 1px solid var(--hairline); }
 .schedule-editor .table-wrap {
   --name-width: 184px; --day-width: 32px;
-  scroll-padding-inline-start: var(--name-width);
+  /* Keep a whole focused shift in view beside the sticky name column. */
+  scroll-padding-inline: calc(var(--name-width) + var(--day-width)) calc(var(--day-width) / 2);
   border-top: 1px solid var(--hairline);
   overscroll-behavior-inline: contain;
 }
@@ -85,24 +86,21 @@
   .month-picker input { font-size: .9375rem; padding-inline: 8px; }
 }
 @media (max-width: 400px) {
-  .schedule-editor .table-wrap { --name-width: 120px; }
   .schedule-toolbar .button { font-size: .8125rem; padding-inline: 8px; }
   .schedule-person-entry { font-size: .8125rem; }
-  .schedule-editor [data-schedule-tools][open]~.table-wrap { --name-width: 144px; }
   [data-schedule-tools] summary { font-size: .8125rem; gap: 8px; }
   [data-schedule-tools] summary span { font-size: .75rem; }
 }
 @media (max-width: 355px) {
   #schedule .screen-head h1 { font-size: 1.25rem; }
   .month-picker input { font-size: .875rem; padding-inline: 4px; }
-  .schedule-editor .table-wrap { --name-width: 108px; }
-  .schedule-editor [data-schedule-tools][open]~.table-wrap { --name-width: 132px; }
+  .schedule-editor .table-wrap { --name-width: 132px; }
   .schedule-remove { min-height: 32px; }
   #schedule [data-schedule-tools] { padding-inline: 12px; }
 }
 
 /* Import review preserves horizontal navigation across the source and hours. */
-.image-dialog { width: min(94rem,100% - 24px); max-height: 94dvh; }
+.image-dialog { width: min(94rem,100% - 24px); max-height: 94dvh; margin-block: 3dvh auto; }
 .image-dialog details { margin-bottom: 12px; }
 .image-dialog img { display: block; max-width: 100%; }
 .image-table-wrap { --name-width: min(17rem, 42vw); scroll-padding-inline-start: var(--name-width); }

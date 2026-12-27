@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { checkDisclosure } from './interaction-checks.mjs'
 
 // Use the same user-visible import path as a PNG selected from the device.
 export async function verifyScheduleImage(page) {
@@ -60,6 +61,12 @@ export async function verifyScheduleImage(page) {
   }
   await review()
   assert.equal((await cachedAssets()).length, 3)
+  await checkDisclosure(page.locator('.image-dialog summary'))
+  const include = page.locator('[data-include]')
+  for (const row of await include.all()) await row.uncheck()
+  assert.ok(await page.locator('[data-apply]').isDisabled())
+  for (const row of await include.all()) await row.check()
+  assert.ok(await page.locator('[data-apply]').isEnabled())
   await page.locator('[data-cancel]').click()
   await page.locator('.image-dialog').waitFor({ state: 'detached' })
   const context = page.context()

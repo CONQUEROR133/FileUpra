@@ -169,7 +169,7 @@ login.querySelector('form').addEventListener('submit', async event => {
     void openWorkspace()
   } catch (error) {
     status.textContent = error.message
-    if (error.connection) button.after(connectionCheck)
+    if (error.connection) status.before(connectionCheck)
   } finally {
     clearTimeout(timer)
     button.disabled = false

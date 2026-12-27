@@ -13,15 +13,15 @@
   gap: 20px 36px; align-items: center; padding: 8px 0 16px;
 }
 .eg-pay { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px 24px; }
-.eg-pay > div { min-width: 0; }
+.eg-pay > div { min-width: 0; container-type: inline-size; }
 .eg-pay span { font-size: .9375rem; font-weight: 500; }
 .eg-pay strong {
-  display: block; font-size: clamp(1.75rem,3.2vw,2.75rem); line-height: 1.2;
+  display: block; font-size: clamp(1rem, 14cqi, 2.75rem); line-height: 1.2;
   letter-spacing: -.032em; margin: 4px 0;
 }
 .eg-pay small { font-size: .875rem; }
 .eg-pay .eg-delta {
-  grid-column: 2; font-size: .9375rem; font-weight: 600; line-height: 1.4;
+  grid-column: 2; font-size: .9375rem; font-weight: 600; line-height: 1.4; min-height: 2lh;
 }
 .eg-delta:not(.eg-up,.eg-down) { color: var(--muted); font-weight: 400; }
 .eg-coach {
@@ -29,7 +29,7 @@
 }
 #payroll .eg-coach h3 { font-size: 1.0625rem; }
 #payroll .eg-coach p { color: var(--ink); margin-top: 6px; font-size: .9375rem; }
-#payroll .eg-coach p.eg-target-line { margin-top: 8px; }
+#payroll .eg-coach p.eg-target-line { margin-top: 8px; min-height: 2lh; }
 .eg-sources, .eg-caption, .eg-plan-head, .eg-presets, .eg-actions {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
 }
@@ -62,7 +62,7 @@
 /* Reuse the overview's actual/plan bar and row spacing. */
 .eg-table {
   width: calc(100% + 2 * var(--pad)); margin-inline: calc(0px - var(--pad));
-  border-spacing: 0; text-align: right; line-height: 1.4; font-size: .9375rem;
+  table-layout: fixed; border-spacing: 0; text-align: right; line-height: 1.4; font-size: .9375rem;
 }
 .eg-table .eg-mobile { display: none; }
 .eg-table :is(th,td) { padding: 12px 14px; vertical-align: middle; }
@@ -71,7 +71,8 @@
 .eg-table thead th { padding-block: 0 10px; font-size: .875rem; font-weight: 500; color: var(--muted); }
 .eg-table tbody :is(th,td) { border-top: 1px solid var(--hairline); }
 .eg-table tbody tr[data-metric] { cursor: pointer; }
-.eg-table tbody th { width: 14%; }
+.eg-table thead th:first-child { width: 10.5rem; }
+.eg-table thead .eg-outlook { width: 12%; }
 .eg-table tbody th button {
   display: flex; align-items: center; gap: 10px; text-align: left; padding: 0;
   border: none; background: none; color: var(--ink); font-size: 1rem; line-height: 1.35; white-space: nowrap;
@@ -83,7 +84,7 @@
 .eg-table [aria-expanded=true] i { transform: rotate(135deg); }
 .eg-table tr[data-focus=true] th button { color: var(--focus); }
 .eg-table tr[data-focus=true] { box-shadow: inset 3px 0 var(--chart); }
-.eg-table .eg-fact { width: 27%; text-align: left; font-size: .875rem; }
+.eg-table .eg-fact { width: 22%; text-align: left; font-size: .875rem; }
 .eg-fact > div:first-child {
   display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; justify-content: space-between;
 }
@@ -92,19 +93,23 @@
 .eg-table thead th:nth-child(2) { text-align: left; }
 .eg-outlook b, .eg-left, .eg-average { font-weight: 600; font-size: 1rem; }
 .eg-outlook small { display: block; margin-top: 3px; }
-.eg-left small, .eg-average small { display: block; margin-top: 3px; }
+.eg-left small, .eg-average small { display: block; margin-top: 3px; min-height: 2lh; }
 .eg-left [data-above] { color: var(--focus); }
 .eg-outlook.eg-down small { color: inherit; }
 .eg-average { font-size: 1.0625rem; }
-.eg-table .eg-control { width: 25%; cursor: default; }
+.eg-table .eg-control { width: 24%; cursor: default; }
 .eg-target { display: flex; align-items: center; gap: 8px; }
-.eg-target output { min-width: 68px; color: var(--focus); font-weight: 600; font-size: 1rem; }
+.eg-target output { flex: 0 0 4.5rem; color: var(--focus); font-weight: 600; font-size: 1rem; }
 .eg-no-pace { font-size: .8125rem; color: var(--muted); }
 .eg-rail { flex: 1; position: relative; min-width: 84px; height: 44px; }
 .eg-rail > span {
-  position: absolute; inset: 20px 9px; border-radius: 3px;
-  background: linear-gradient(to right, var(--chart) var(--progress), var(--hairline) var(--progress));
+  position: absolute; inset: 20px 9px; border-radius: 3px; background: var(--hairline);
 }
+.eg-rail > span::before {
+  content: ''; position: absolute; inset: 0; background: var(--chart); border-radius: inherit;
+  transform-origin: left; transform: scaleX(var(--progress));
+}
+.eg-rail:has(input:active) > span::before { will-change: transform; }
 .eg-rail .eg-mark::after {
   content: ''; position: absolute; height: 12px; top: -4px; width: 1px; left: var(--mark); background: var(--muted);
 }
@@ -157,14 +162,6 @@
 .eg-details > details { border-top: 1px solid var(--hairline); }
 #payroll .eg-details summary { font-size: .9375rem; color: var(--ink); padding-block: 6px; }
 .eg-details summary span { color: var(--muted); font-weight: 400; font-size: .875rem; margin-left: auto; }
-@media (min-width: 1030px) {
-  .eg-details:not(:has(details[open])) {
-    display: flex; gap: 0 28px; flex-wrap: wrap; border-top: 1px solid var(--hairline);
-  }
-  .eg-details:not(:has(details[open])) details { border: none; }
-  .eg-details:not(:has(details[open])) summary span { display: none; }
-  #payroll .eg-details:not(:has(details[open])) summary { font-size: .875rem; }
-}
 .eg-details > details[open] { padding-bottom: 16px; }
 .eg-details p { margin: 4px 0 10px; }
 .eg-amounts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px 20px; margin-top: 12px; }
@@ -200,11 +197,6 @@
 .eg-info ul { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .875rem; list-style: none; margin: 0 0 12px; padding: 0; }
 .eg-copy textarea { width: 100%; display: block; resize: vertical; min-height: 14rem; font-size: 1rem; line-height: 1.5; }
 .compact .eg-table tbody :is(td,th) { padding-block: 6px; }
-@media (min-width: 881px) {
-  .eg-table :is(.eg-fact,.eg-outlook) { overflow-wrap: normal; }
-  .eg-table :is(.eg-left,.eg-average) small { overflow-wrap: normal; }
-  .eg-table :is(.eg-left,.eg-average) { min-width: 110px; }
-}
 @media (min-width: 881px) and (min-height: 430px) {
   .eg-dock[data-pinned] {
     display: block; position: sticky; top: 0; z-index: 3;
@@ -227,8 +219,9 @@
 }
 @media (max-width: 1140px) {
   .eg-table :is(th,td) { padding-inline: 9px; }
+  .eg-table thead th:first-child { width: 10rem; }
   .eg-fact > div:first-child { flex-wrap: wrap; }
-  .eg-table .eg-fact { width: 24%; }
+  .eg-table .eg-fact { width: 20%; }
   .eg-pay { column-gap: 12px; }
   .eg-comparison { gap: 20px; }
   .eg-table thead th, .eg-fact > div:first-child { font-size: .8125rem; }
@@ -238,7 +231,9 @@
   .eg-comparison { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); }
   .eg-coach { padding: 12px 16px; }
   #payroll .eg-coach p, .eg-pay span, .eg-pay small { font-size: .875rem; }
-  .eg-table .eg-fact { width: 20%; }
+  .eg-table :is(th,td) { padding-inline: 6px; }
+  .eg-table thead th:first-child { width: 9.5rem; }
+  .eg-table .eg-fact { width: 18%; }
   .eg-field { grid-template-columns: minmax(0,1fr); }
   .eg-base { margin-top: 24px; }
   .eg-presets > div button { padding-inline: 10px; }
@@ -247,7 +242,6 @@
   .eg-comparison { display: contents; }
   .eg-pay { grid-template-columns: repeat(2,minmax(0,1fr)) minmax(112px, .7fr); align-items: center; }
   .eg-pay .eg-delta { grid-column: 3; }
-  .eg-pay strong { font-size: 2rem; }
   .eg-coach { margin: 12px 0; }
   .eg-table, .eg-table tbody { display: block; width: 100%; margin: 0; }
   .eg-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
@@ -265,6 +259,7 @@
   .eg-target { flex: 1; }
   .eg-table .eg-left { grid-area: 3/1; text-align: left; }
   .eg-table .eg-average { grid-area: 3/2; }
+  .eg-left small, .eg-average small { min-height: 1lh; }
   .eg-table :is(.eg-left,.eg-average) .eg-mobile { margin-right: 8px; }
   .eg-table .eg-expanded:has(td[colspan]) { display: block; margin-inline: calc(0px - var(--pad)); }
   .eg-table .eg-expanded td[colspan] { display: block; text-align: left; }
@@ -281,8 +276,7 @@
     margin-inline: calc(0px - var(--pad)); padding: 10px var(--pad) 12px;
     background: var(--paper); border-bottom: 1px solid var(--hairline);
   }
-  .eg-pay .eg-delta { grid-column: 1/-1; font-size: .875rem; }
-  .eg-pay strong { font-size: clamp(1.25rem,6.1vw,1.875rem); }
+  .eg-pay .eg-delta { grid-column: 1/-1; font-size: .875rem; min-height: 1lh; }
   .eg-pay span, .eg-pay small, .eg-sources, .eg-caption, .eg-caption p { font-size: .8125rem; }
   .eg-coach { padding: 12px; }
   #payroll .eg-coach h3 { font-size: .9375rem; }
@@ -337,6 +331,13 @@
   .eg-days td { display: flex; gap: 4px; justify-content: space-between; }
   .eg-pay { gap: 6px; }
   .eg-table tbody tr[data-metric] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .eg-table tbody th button { gap: 5px; }
+}
+@media (max-width: 420px) {
+  #payroll .eg-coach p.eg-target-line { min-height: 3lh; }
+}
+@media (max-width: 355px) {
+  .eg-pay .eg-delta, .eg-table :is(.eg-left,.eg-average) small { min-height: 2lh; }
 }
 @media (forced-colors: active) {
   .eg-rail input { appearance: auto; }

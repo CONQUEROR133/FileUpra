@@ -13,9 +13,9 @@
 :is(#goals,#growth) .sp-shell summary::before,.sp-shell summary::-webkit-details-marker {display:none}
 :is(#goals,#growth) .sp-shell summary::after {
   content:'';height:8px;width:8px;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;
-  transform:rotate(45deg);margin:0 4px 4px auto;
+  transform:translateY(-2px) rotate(45deg);margin:0 4px 0 auto;
 }
-:is(#goals,#growth) details[open][data-sp]>summary::after {transform:rotate(225deg);margin-bottom:-4px}
+:is(#goals,#growth) details[open][data-sp]>summary::after {transform:translateY(2px) rotate(225deg)}
 .sp-title {font-size:.9375rem;color:var(--ink);font-weight:550}
 .sp-time,.sp-context,.sp-person summary span+span {color:var(--muted);font-size:.875rem;font-weight:500}
 .sp-context,.sp-main,.sp-values,.sp-breakdown>div {display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { daysInMonth } from './model.js'
 import { estimate, keys, targetSales } from './earnings.js'
@@ -157,7 +157,7 @@ function Planner({row,model,report,draft}) {
     choice:model.count === 0 ? 'pace' : 'suggestion', mode:'percent',
   })
   const update = patch => {
-    const next = {...state,...patch}
+    const next = {...state,rangeMax:undefined,...patch}
     draft.state = next
     setState(next)
   }
@@ -165,8 +165,8 @@ function Planner({row,model,report,draft}) {
   const base = read(baseText)
   const goal = read(state.goal)
   const bonusOnly = base===null
-  const analysis = analysePotential(model,base??0)
-  const presets = scenarioPresets(model,analysis)
+  const analysis = useMemo(()=>analysePotential(model,base??0),[model,base])
+  const presets = useMemo(()=>scenarioPresets(model,analysis),[model,analysis])
   const active = presets.find(p=>p.id===state.choice)
   const result = calculate(model,state,base,presets,goal)
   const days = shiftTargets(model,result)
@@ -179,9 +179,9 @@ function Planner({row,model,report,draft}) {
   const month = report.reportDate.slice(0,7)
   const last = formatDay(month+'-'+daysInMonth(month))
   const choose = id => update({choice:id,focus:undefined,adjusted:false})
-  const change = (key,n,mode) => {
+  const change = (key,n,mode,rangeMax) => {
     const next = changeTarget(model,sales,key,n,mode)
-    update({choice:'custom', sales:next, focus:key, adjusted:key!=='turnover' && next.turnover>sales.turnover})
+    update({choice:'custom', sales:next, focus:key, rangeMax, adjusted:key!=='turnover' && next.turnover>sales.turnover})
   }
   const reset = () => update({ choice:'pace',mode:'percent',base:undefined,goal:'',fields:undefined,fromFact:false,
     sales:undefined,focus:undefined,adjusted:false })
@@ -209,7 +209,7 @@ function Planner({row,model,report,draft}) {
     </div>
     <SalesControls model={model} sales={sales} result={result} mode={state.mode} last={last} nextDay={days[0]} today={report.date}
       onPace={sales=>update({choice:'custom',sales,focus:'turnover',adjusted:false})}
-      focus={focus} setMode={mode=>update({mode})} onChange={change}/>
+      focus={focus} rangeMax={state.rangeMax} setMode={mode=>update({mode})} onChange={change}/>
     <div className="eg-caption">
       {state.adjusted ? <p role="status">Оборот увеличен до {rub(sales.turnover)}, чтобы в него вошли новые продажи категорий.</p>
         : state.mode==='pace' ? <p>Меняется только остаток продаж из прогноза. 0% сохраняет текущий темп.</p>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { keys, milestone } from './earnings.js'
 import { bonusPath } from './salary-scenarios.js'
 import { formatDay, formatShort, weekday } from './forecast-format.js'
@@ -91,7 +91,7 @@ function CopyPlan({text}) {
   </div>
 }
 
-function Ladder({model,analysis,base,onSelect}) {
+function ladderSteps(model,analysis,base) {
   const steps=[80,85,90,95,100,105,110,120]
   const top = model.bands.at(-1)
   if (analysis.current.rates.turnover>1.2) {
@@ -100,11 +100,15 @@ function Ladder({model,analysis,base,onSelect}) {
       if (step>120 && (top.rate>0 || step<=top.start)) steps.push(step)
     }
   }
-  const lines=steps.flatMap(step=>{
+  return steps.flatMap(step=>{
     const result=milestone(model,base??0,step)
     if (!result.sales || Math.floor(result.rates.turnover*100+1e-8)!==step) return []
     return [{step,result}]
   })
+}
+
+function Ladder({model,analysis,base,onSelect}) {
+  const lines=useMemo(()=>ladderSteps(model,analysis,base),[model,analysis,base])
   if (!lines.length) return null
   return <details className="eg-ladder">
     <summary>Потенциал заработка</summary>
@@ -200,20 +204,23 @@ function Explanation({model,analysis,result,base}) {
 
 export function PlannerDetails(props) {
   const {model,analysis,result,base,date,reportDate,days}=props
-  const text = result.sales && model.count!==0 ? message(model,analysis,result,base,days,reportDate) : null
+  const [calendar,setCalendar]=useState(false)
+  const [sharing,setSharing]=useState(false)
+  const canShare=result.sales && model.count!==0
+  const text = sharing && canShare ? message(model,analysis,result,base,days,reportDate) : null
   return <div className="eg-details">
-    {days.length>0 && <details className="eg-calendar">
+    {days.length>0 && <details className="eg-calendar" onToggle={e=>setCalendar(e.currentTarget.open)}>
       <summary>План по {model.store?'дням':'сменам'}
         <span>{days[0].date===date ? 'Сегодня' : formatShort(days[0].date)} · {exact(days[0].turnover)} оборота</span>
       </summary>
-      <PlanByDate model={model} days={days} result={result} date={date}/>
+      {calendar && <PlanByDate model={model} days={days} result={result} date={date}/>}
     </details>}
     <ManualSales {...props}/>
     <Ladder {...props}/>
     <Explanation {...props}/>
-    {text && <details className="eg-share">
+    {canShare && <details className="eg-share" onToggle={e=>setSharing(e.currentTarget.open)}>
       <summary>Расчёт для сотрудника</summary>
-      <CopyPlan key={text} text={text}/>
+      {text && <CopyPlan key={text} text={text}/>}
     </details>}
   </div>
 }
