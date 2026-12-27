@@ -9,25 +9,24 @@ const sameAmount = (a,b) => Math.abs(a-b) < .005
 
 // A single sale may appear under several sellers. Merge its allocated parts
 // before counting baskets, and never send receipt identifiers to the browser.
-/** @param {{employees: {receipts?: {label: string, facts: Record<string, number|null|undefined>}[]}[], totals?: Totals|null}} report */
-export function receiptQuality(report) {
+/** @typedef {{receipts?: {label: string, facts: Record<string, number|null|undefined>}[]}} Seller */
+/** @param {Seller[]} employees */
+export function collectReceipts(employees) {
   /** @type {Map<string, Record<string, number> & {mixed: boolean}>} */
   const receipts = new Map()
   const sums = Object.fromEntries(fields.map(k=>[k,0]))
-  const count=report.employees.reduce((n,p)=>n+(p.receipts?.length??0),0)
-  const incomplete = {state:'incomplete',lines:count}
   let lines=0
-  for (const person of report.employees) {
+  for (const person of employees) {
     for (const {label,facts} of person.receipts ?? []) {
-      if (!label?.trim() || !facts) return incomplete
+      if (!label?.trim() || !facts) return null
       // 1C may include a document with no monetary allocation at all.
       if (fields.every(k=>facts[k]==null)) continue
-      if (!finite(facts.turnover)) return incomplete
+      if (!finite(facts.turnover)) return null
       const id=label.trim().replace(/\s+/gu,' ').toLowerCase()
       const sale=receipts.get(id) ?? Object.assign(Object.fromEntries(fields.map(k=>[k,0])), {mixed:false})
       for (const k of fields) {
         const amount=facts[k] ?? 0
-        if (!finite(amount)) return incomplete
+        if (!finite(amount)) return null
         sums[k]+=amount
         sale[k]=(sale[k] ?? 0)+amount
         if (amount<0) sale.mixed=true
@@ -36,6 +35,16 @@ export function receiptQuality(report) {
       lines++
     }
   }
+  return { receipts, sums, lines }
+}
+
+/** @param {{employees: Seller[], totals?: Totals|null}} report */
+export function receiptQuality(report) {
+  const count=report.employees.reduce((n,p)=>n+(p.receipts?.length??0),0)
+  const incomplete = {state:'incomplete',lines:count}
+  const collected=collectReceipts(report.employees)
+  if (!collected) return incomplete
+  const { receipts, sums, lines }=collected
   if (!lines) return count ? {...incomplete,reason:'empty'} : {state:'missing'}
   // A blank in a 1C receipt is safe to count as zero only after reconciliation.
   const totals=report.totals

@@ -9,6 +9,7 @@ import { bonusRisk } from '../src/growth.js'
 import { calculatePayroll } from '../src/payroll.js'
 import { forecastSummary, metrics as forecastMetrics } from '../src/forecast-summary.js'
 import { gameSeason } from './game.js'
+import { monthlyAnalytics } from './analytics.js'
 import { receiptOpening, shiftSnapshot } from '../src/pulse.js'
 
 class RequestError extends Error {
@@ -234,6 +235,14 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
           return respond(response,{ totals, people, pulse:shiftData(report,date).pulse })
         }
         return respond(response,{ empty:true })
+      }
+      if (action === 'GET /api/analytics') {
+        const now = today()
+        const month = url.searchParams.get('month') ?? now.slice(0,7)
+        if (!validMonth(month)) throw new RequestError(400,'Выберите месяц.')
+        const end = month < now.slice(0,7) ? month+'-31' : now
+        const rows = db.prepare('SELECT * FROM report WHERE date BETWEEN ? AND ? ORDER BY date DESC')
+        return respond(response, monthlyAnalytics(rows.iterate(month+'-01',end),readReport,getSchedule(month)))
       }
       if (action === 'GET /api/history') {
         const month = url.searchParams.get('month')

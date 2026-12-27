@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline'
 import { installedRelease, releaseLabel } from '../server/release.js'
 import { chromium } from 'playwright'
 import { verifyPasskey } from './passkey-smoke.mjs'
+import { verifyAnalytics } from './analytics-smoke.mjs'
 import { verifyScheduleImage } from './test-schedule-image.mjs'
 import { checkDisclosure, checkViewport } from './interaction-checks.mjs'
 
@@ -445,13 +446,14 @@ try {
   await lists.first().selectOption('1')
   await history.locator('.sa-quality').waitFor()
   await checkWidth()
+  await verifyAnalytics(page, base, navigate)
   await menu.click()
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()
   await page.locator('#login').waitFor()
   await page.reload()
   assert.equal(await page.locator('#login').isVisible(), true)
   assert.deepEqual(errors, [])
-  console.log('Вход, отчёт, выбор тёзки, график, офлайн и выход прошли проверку.')
+  console.log('Вход, отчёт, аналитика, выбор тёзки, график, офлайн и выход прошли проверку.')
 } finally {
   await browser?.close()
   output.close()

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 // The same runtime path contains the entry module in a checkout and its
 // self-contained bundle on Termux. Verify both layouts against the build.
 const apiFiles = [
-  'package.json', 'server/access.js', 'server/api.js', 'server/database.js',
+  'package.json', 'server/access.js', 'server/analytics.js', 'server/api.js', 'server/database.js',
   'server/game.js', 'server/index.js', 'server/payroll-schema.sql',
   'server/release.js', 'server/webauthn.mjs', 'src/earnings.js',
   'src/forecast-summary.js', 'src/growth.js', 'src/model.js', 'src/payroll.js',

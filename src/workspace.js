@@ -229,11 +229,28 @@ export function startWorkspace(api, signedIn) {
     else document.querySelector('#goals [data-forecast-dialog][open]')?.close()
     if (selected === 'game') void refreshGame()
     if (selected === 'growth') void refreshGrowth()
+    if (selected === 'analytics') void openAnalytics()
     if (selected === 'payroll') void refreshPayroll()
     if (selected === 'report') openReport()
     window.scrollTo(0, 0)
   }
 
+  const analytics = document.querySelector('#analytics')
+  let refreshAnalytics
+  async function openAnalytics() {
+    if (!refreshAnalytics) {
+      const status = analytics.querySelector('[data-an-open]')
+      panelMessage(status, 'Открываем аналитику…')
+      try {
+        const { renderAnalytics } = await import('./analytics-view.js')
+        refreshAnalytics ??= renderAnalytics(analytics, api)
+      } catch {
+        panelMessage(status, 'Не удалось открыть аналитику. Обновите страницу.', 'error')
+        return
+      }
+    }
+    if (!analytics.hidden && signedIn()) await refreshAnalytics()
+  }
   const refreshGoals = renderGoals(document.querySelector('#goals'), api, signedIn)
   refresh.onclick = () => void refreshGoals()
   const refreshGrowth = renderGrowth(document.querySelector('#growth'), api, signedIn)
