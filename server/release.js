@@ -27,6 +27,10 @@ function packageVersion(root) {
   return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 }
 
+function isRevision(value) {
+  return typeof value === 'string' && /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(value)
+}
+
 export function buildRelease(root, env, packed = false) {
   let sha = env.FILEUPRA_BUILD_SHA || env.GITHUB_SHA || ''
   let dirty = false
@@ -37,13 +41,13 @@ export function buildRelease(root, env, packed = false) {
       dirty = Boolean(git('status', '--porcelain'))
     }
   } catch { /* An exported source archive may supply its revision explicitly. */ }
-  return { version: packageVersion(root), sha: /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(sha) ? sha.toLowerCase() : null,
+  return { version: packageVersion(root), sha: isRevision(sha) ? sha.toLowerCase() : null,
     dirty, apiFingerprint: serverFingerprint(root),
     packedApiFingerprint: packed ? serverFingerprint(root, true) : undefined }
 }
 
 export function releaseLabel({ version, sha, dirty }) {
-  return version + (sha ? ' (' + sha.slice(0, 12) + (dirty ? '+local' : '') + ')' : '')
+  return version + (isRevision(sha) ? ' (' + sha.slice(0, 12) + (dirty ? '+local' : '') + ')' : '')
 }
 
 export function installedRelease(root) {
@@ -51,10 +55,9 @@ export function installedRelease(root) {
   let manifest
   try { manifest = JSON.parse(readFileSync(join(root, 'dist', 'release.json'), 'utf8')) } catch { return version }
   const fingerprint = serverFingerprint(root)
-  if (manifest.version !== version ||
+  if (manifest?.version !== version ||
       (fingerprint !== manifest.apiFingerprint && fingerprint !== manifest.packedApiFingerprint)) {
     return version + ' (unverified)'
   }
-  if (!/^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(manifest.sha ?? '')) return version
   return releaseLabel(manifest)
 }
