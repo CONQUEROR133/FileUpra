@@ -12,20 +12,24 @@ export function historyPanel(container,api,refresh) {
       <label class="field">Месяц<input type="month" value="${today().slice(0,7)}" placeholder="ГГГГ-ММ"></label>
       <button type="button" class="icon-button" aria-label="Обновить историю" title="Обновить историю">${refreshIcon}</button>
     </div>
-    <div data-list></div>`
+    <div id="history-list" data-list></div>`
   container.querySelector('.screen-head').append(panel)
   const list=panel.querySelector('[data-list]')
   const month=panel.querySelector('input')
+  const reload=panel.querySelector('button')
+  if(!list||!month||!reload)throw new Error('Панель истории недоступна.')
   let id=0
-  async function load(){
+  const load=async()=>{
     const n=++id
     list.setAttribute('role','status')
     if(!validMonth(month.value)){
       month.setAttribute('aria-invalid','true')
+      month.setAttribute('aria-describedby',list.id)
       list.textContent='Выберите месяц или введите его в формате ГГГГ-ММ.'
       return
     }
     month.removeAttribute('aria-invalid')
+    month.removeAttribute('aria-describedby')
     list.textContent='Загружаем отчёты…'
     try {
       const {list:rows}=await api('/history?month='+month.value, {signal:AbortSignal.timeout(15000)})
@@ -75,7 +79,7 @@ export function historyPanel(container,api,refresh) {
     }catch(e){
       if(n!==id)return
       list.setAttribute('role','status')
-      list.textContent=e.message
+      list.textContent=e instanceof Error?e.message:'Не удалось загрузить историю.'
     }
   }
   panel.ontoggle=()=>{if(panel.open)load()}
@@ -85,6 +89,6 @@ export function historyPanel(container,api,refresh) {
     if (panel.open) void load()
     else panel.open=true
   })
-  month.onchange=panel.querySelector('button').onclick=load
+  month.onchange=reload.onclick=load
   return ()=>{if(panel.open)load()}
 }
