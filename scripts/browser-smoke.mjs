@@ -85,6 +85,35 @@ try {
     assert.deepEqual(failures, [])
     await restricted.close()
   }
+  // Storage permissions can change after sign-in. A failed removal must not leave the dashboard visible.
+  const revoked = await browser.newPage({ serviceWorkers: 'block' })
+  const logoutErrors = []
+  revoked.on('pageerror', error => logoutErrors.push(error.name))
+  await revoked.goto(base)
+  await revoked.locator('#login input').fill(password)
+  await revoked.locator('#login .button-primary').click()
+  await revoked.locator('#goals h1').waitFor()
+  await revoked.evaluate(() => {
+    const remove = window.Storage.prototype.removeItem
+    window.Storage.prototype.removeItem = function (key) {
+      if (!key.startsWith('fileupra-session:')) return remove.call(this, key)
+      window.Storage.prototype.removeItem = remove
+      throw new window.DOMException('Denied', 'SecurityError')
+    }
+  })
+  await revoked.locator('.menu-toggle').click()
+  await revoked.locator('[data-logout]').click()
+  const clearLogin = revoked.locator('[data-startup] a:visible')
+  await clearLogin.waitFor({ timeout: 5000 })
+  assert.equal(await revoked.locator('.app-shell, dialog').count(), 0)
+  assert.equal(await clearLogin.evaluate(link => link === document.activeElement), true)
+  await clearLogin.click()
+  await revoked.locator('#login[open]').waitFor({ timeout: 5000 })
+  assert.equal(await revoked.evaluate(() =>
+    Object.keys(window.localStorage).some(key => key.startsWith('fileupra-session:'))), false)
+  assert.deepEqual(logoutErrors, [])
+  await revoked.close()
+
   // A failed dynamic import must not strand an authenticated user on a blank page.
   const interrupted = await browser.newContext({ serviceWorkers: 'block' })
   const retryPage = await interrupted.newPage()
