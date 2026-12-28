@@ -146,6 +146,33 @@ try {
   await page.locator('textarea[name=report]').fill([
     reportRow(names[0], '7000000'), reportRow(names[1], '9000000'), reportRow('', '16000000', true),
   ].join('\n'))
+  // Expire only the synchronous start of the history check. The next submit must still work.
+  const draft = await reportInput.inputValue()
+  const earlyWrites = []
+  const recordWrite = request => {
+    if (request.method() === 'PUT') earlyWrites.push(new URL(request.url()).pathname)
+  }
+  page.on('request', recordWrite)
+  const readTimeout = await page.evaluate(() => {
+    const timeout = window.AbortSignal.timeout
+    let ms
+    window.AbortSignal.timeout = duration => {
+      ms = duration
+      return window.AbortSignal.abort(new window.DOMException('Test timeout', 'TimeoutError'))
+    }
+    try {
+      document.querySelector('[data-report]').requestSubmit()
+      return ms
+    } finally {
+      window.AbortSignal.timeout = timeout
+    }
+  })
+  assert.equal(readTimeout, 15000)
+  await page.locator('[data-feedback]').getByText(/не ответил вовремя/).waitFor({ timeout: 5000 })
+  assert.equal(await reportInput.isEditable(), true)
+  assert.equal(await reportInput.inputValue(), draft)
+  page.off('request', recordWrite)
+  assert.deepEqual(earlyWrites, [])
   const written = page.waitForResponse(r => r.url().endsWith('/api/report') && r.request().method() === 'PUT')
   await page.locator('[data-report] button[type=submit]').click()
   assert.equal((await written).status(), 200)
