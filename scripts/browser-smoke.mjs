@@ -43,6 +43,48 @@ try {
   assert.ok(base, line)
   browser = await chromium.launch({ executablePath: process.env.FILEUPRA_TEST_CHROMIUM || undefined })
   await verifyPasskey(browser, root)
+  // The initial HTML must remain usable even when the entry module never runs.
+  const startup = await browser.newPage({ serviceWorkers: 'block' })
+  await startup.route('**/assets/index-*.js', route => route.abort(), { times: 1 })
+  await startup.goto(base)
+  await startup.locator('[data-startup] a').click({ timeout: 5000 })
+  await startup.locator('#login').waitFor({ timeout: 5000 })
+  await startup.waitForFunction(() => window.performance.getEntriesByName('first-contentful-paint').length > 0,
+    null, { timeout: 5000 })
+  assert.equal(await startup.locator('[data-startup]').isVisible(), false)
+  await startup.close()
+  const noScript = await browser.newPage({ javaScriptEnabled: false })
+  await noScript.goto(base)
+  await noScript.locator('[data-startup] a').waitFor({ timeout: 5000 })
+  assert.match(await noScript.locator('[data-startup]').innerText(), /включите JavaScript/)
+  assert.equal(await noScript.locator('#login').isVisible(), false)
+  await noScript.close()
+
+  for (const blocked of ['localStorage', 'sessionStorage', 'quota']) {
+    const restricted = await browser.newPage({ serviceWorkers: 'block' })
+    const failures = []
+    restricted.on('pageerror', error => failures.push(error.message))
+    restricted.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/api/')) failures.push('Unexpected API request')
+    })
+    await restricted.addInitScript(key => {
+      if (key === 'quota') {
+        window.Storage.prototype.setItem = () => { throw new window.DOMException('Full', 'QuotaExceededError') }
+      } else {
+        Object.defineProperty(window, key, { get() { throw new window.DOMException('Denied', 'SecurityError') } })
+      }
+    }, blocked)
+    await restricted.goto(base)
+    if (blocked === 'sessionStorage') {
+      assert.equal(await restricted.locator('#login input').isVisible(), true)
+    } else {
+      assert.equal(await restricted.locator('#login').isVisible(), false)
+      assert.equal(await restricted.locator('[data-startup] a').isVisible(), true)
+      assert.match(await restricted.locator('[data-startup]').innerText(), /сохранять данные/)
+    }
+    assert.deepEqual(failures, [])
+    await restricted.close()
+  }
   // A failed dynamic import must not strand an authenticated user on a blank page.
   const interrupted = await browser.newContext({ serviceWorkers: 'block' })
   const retryPage = await interrupted.newPage()

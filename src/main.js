@@ -3,17 +3,25 @@ import { security } from './security.js'
 
 const remoteApi = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
 const apiBase = `${remoteApi}/api`
-const login = requiredElement('#login')
-if (!(login instanceof HTMLDialogElement)) throw new Error('Окно входа недоступно')
+const login = requiredControl('#login', HTMLDialogElement)
+const loginForm = requiredControl('#login form', HTMLFormElement)
+const password = requiredControl('#login [name=password]', HTMLInputElement)
+const submit = requiredControl('#login .button-primary', HTMLButtonElement)
+const loginStatus = requiredElement('[data-login-status]')
 const tokenKey = `fileupra-session:${apiBase}`
-let token = localStorage.getItem(tokenKey)
-/** @param {string} selector */
-function requiredElement(selector) {
+/** @type {string|null} */
+let token = null
+/** @template {HTMLElement} T @param {string} selector @param {new () => T} Type */
+function requiredControl(selector, Type) {
   const element = document.querySelector(selector)
-  if (!(element instanceof HTMLElement)) throw new Error('Нет элемента интерфейса ' + selector)
+  if (!(element instanceof Type)) throw new Error('Нет элемента интерфейса ' + selector)
   return element
 }
-const logout = requiredElement('[data-logout]')
+/** @param {string} selector */
+function requiredElement(selector) {
+  return requiredControl(selector, HTMLElement)
+}
+const logout = requiredControl('[data-logout]', HTMLButtonElement)
 requiredElement('[data-client-release]').textContent = __FILEUPRA_CLIENT_RELEASE__
 const apiRelease = requiredElement('[data-api-release]')
 
@@ -27,6 +35,7 @@ window.addEventListener('storage', event => {
   if ((event.key === tokenKey || event.key === null) && localStorage.getItem(tokenKey) !== token) location.reload()
 })
 
+/** @param {string} path @param {{method?: string, data?: unknown, signal?: AbortSignal}} [options] */
 async function api(path, { method = 'GET', data, signal } = {}) {
   const unavailable = 'Сервер УПРА недоступен. Проверьте подключение к интернету и повторите попытку.'
   let response
@@ -69,9 +78,7 @@ async function api(path, { method = 'GET', data, signal } = {}) {
     if (response.status === 401 && path !== '/login' && sentToken === token) {
       clearSession()
     }
-    const error = new Error(result.error || 'Не удалось получить данные.')
-    error.status = response.status
-    throw error
+    throw Object.assign(new Error(result.error || 'Не удалось получить данные.'), { status: response.status })
   }
   return result
 }
@@ -107,20 +114,26 @@ logout.addEventListener('click', async () => {
   try {
     await api('/logout', { method: 'POST', signal: AbortSignal.timeout(7000) })
   } catch (error) {
-    if (error.status !== 401) sessionStorage.setItem('fileupra-logout-notice', 'Вы вышли на этом устройстве. Сервер не подтвердил отзыв сеанса.')
+    if (!(error instanceof Error && 'status' in error && error.status === 401)) {
+      try {
+        sessionStorage.setItem('fileupra-logout-notice', 'Вы вышли на этом устройстве. Сервер не подтвердил отзыв сеанса.')
+      } catch { /* The optional notice must not prevent local logout. */ }
+    }
   } finally {
     clearSession()
   }
 })
-security(api,clearSession,session=>{
-  localStorage.setItem(tokenKey,session.token)
-  token=session.token
-  login.querySelector('form').reset()
+/** @param {{token?: unknown}} session */
+function enter(session) {
+  if (typeof session?.token !== 'string' || !session.token) throw new Error('Сервер не подтвердил вход. Повторите попытку.')
+  localStorage.setItem(tokenKey, session.token)
+  token = session.token
+  loginForm.reset()
+  loginStatus.textContent = ''
   login.close()
   void openWorkspace()
-})
+}
 login.addEventListener('cancel', event => event.preventDefault())
-const loginStatus = login.querySelector('[data-login-status]')
 const connectionCheck = document.createElement('button')
 connectionCheck.type = 'button'
 connectionCheck.className = 'button button-quiet'
@@ -128,7 +141,6 @@ connectionCheck.textContent = 'Проверить связь'
 connectionCheck.onclick = async () => {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8000)
-  const submit = login.querySelector('.button-primary')
   submit.disabled = connectionCheck.disabled = true
   loginStatus.textContent = 'Проверяем связь без отправки пароля…'
   try {
@@ -147,37 +159,53 @@ connectionCheck.onclick = async () => {
     submit.disabled = connectionCheck.disabled = false
   }
 }
-login.querySelector('form').addEventListener('submit', async event => {
+loginForm.addEventListener('submit', async event => {
   event.preventDefault()
-  const form = event.currentTarget
-  const button = form.querySelector('.button-primary')
-  if (button.disabled) return
-  const status = form.querySelector('[data-login-status]')
+  if (submit.disabled) return
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15000)
   connectionCheck.remove()
-  status.textContent = 'Входим в УПРА…'
-  button.disabled = true
+  loginStatus.textContent = 'Входим в УПРА…'
+  submit.disabled = true
   try {
-    const session = await api('/login', { method: 'POST', data: { password: form.elements.password.value }, signal: controller.signal })
-    if (typeof session?.token !== 'string' || !session.token) throw new Error('Сервер не подтвердил вход. Повторите попытку.')
-    localStorage.setItem(tokenKey, session.token)
-    token = session.token
-    form.reset()
-    status.textContent = ''
-    login.close()
-    void openWorkspace()
+    const session = await api('/login', { method: 'POST', data: { password: password.value }, signal: controller.signal })
+    enter(session)
   } catch (error) {
-    status.textContent = error.message
-    if (error.connection) status.before(connectionCheck)
+    loginStatus.textContent = error instanceof Error ? error.message : 'Не удалось войти. Повторите попытку.'
+    if (error instanceof Error && 'connection' in error && error.connection) loginStatus.before(connectionCheck)
   } finally {
     clearTimeout(timer)
-    button.disabled = false
+    submit.disabled = false
   }
 })
-if (!token) {
-  login.querySelector('[data-login-status]').textContent = sessionStorage.getItem('fileupra-logout-notice') || ''
-  sessionStorage.removeItem('fileupra-logout-notice')
-  login.showModal()
+function start() {
+  const startup = requiredElement('[data-startup]')
+  try {
+    token = localStorage.getItem(tokenKey)
+    if (!token) {
+      // Check write access before requesting a session, without touching other tabs' tokens.
+      const probe = 'fileupra-storage-test:' + Date.now()
+      localStorage.setItem(probe, '1')
+      localStorage.removeItem(probe)
+    }
+  } catch {
+    startup.dataset.storageError = ''
+    requiredElement('[data-startup] p').textContent = 'Для входа разрешите сайту сохранять данные в браузере или освободите место. Затем обновите страницу.'
+    requiredElement('[data-startup] a').onclick = event => {
+      event.preventDefault()
+      location.reload()
+    }
+    return
+  }
+  security(api, clearSession, enter)
+  if (!token) {
+    try {
+      loginStatus.textContent = sessionStorage.getItem('fileupra-logout-notice') || ''
+      sessionStorage.removeItem('fileupra-logout-notice')
+    } catch { /* The sign-in form does not depend on sessionStorage. */ }
+    login.showModal()
+  }
+  startup.hidden = true
+  void openWorkspace()
 }
-void openWorkspace()
+start()
