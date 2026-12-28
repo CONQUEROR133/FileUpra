@@ -1,5 +1,5 @@
 import './analytics.css'
-import { today } from './model.js'
+import { today, validMonth } from './model.js'
 import { escapeHtml as esc, refreshIcon } from './view-utils.js'
 
 const labels = {
@@ -312,7 +312,7 @@ export function renderAnalytics(root, api) {
   const initial = today().slice(0, 7)
   root.innerHTML = `<header class="screen-head">
     <div><h1 class="section-heading" id="analytics-title">Аналитика</h1><p class="lede" data-an-title></p></div>
-    <div class="an-row"><input type="month" aria-label="Месяц аналитики" value="${initial}" max="${initial}">
+    <div class="an-row"><input type="month" aria-label="Месяц аналитики" placeholder="ГГГГ-ММ" value="${initial}" max="${initial}">
     <button class="icon-button" type="button" aria-label="Обновить аналитику" title="Обновить аналитику" data-an-refresh>${refreshIcon}</button></div>
     </header><div data-an-report></div>`
   const month = root.querySelector('input[type="month"]')
@@ -379,10 +379,19 @@ export function renderAnalytics(root, api) {
     title.textContent = ''
     refresh.disabled = false
     month.max = today().slice(0, 7)
-    if (!month.value || !month.validity.valid) {
-      report.innerHTML = '<p class="status" role="status">Выберите текущий или прошедший месяц.</p>'
+    // Text fallbacks for type=month do not apply the native format or max constraint.
+    const formatted = validMonth(month.value)
+    if (!formatted || month.value > month.max || !month.validity.valid) {
+      month.setAttribute('aria-invalid', 'true')
+      month.setAttribute('aria-describedby', 'an-month-error')
+      const message = !formatted && month.type === 'text'
+        ? 'Введите месяц в формате ГГГГ-ММ.'
+        : 'Выберите текущий или прошедший месяц.'
+      report.innerHTML = `<p class="status" id="an-month-error" role="status">${message}</p>`
       return
     }
+    month.removeAttribute('aria-invalid')
+    month.removeAttribute('aria-describedby')
     refresh.disabled = true
     report.innerHTML = '<p class="status" role="status">Сверяем продажи…</p>'
     try {
