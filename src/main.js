@@ -35,8 +35,9 @@ window.addEventListener('storage', event => {
   if ((event.key === tokenKey || event.key === null) && localStorage.getItem(tokenKey) !== token) location.reload()
 })
 
-/** @param {string} path @param {{method?: string, data?: unknown, signal?: AbortSignal}} [options] */
-async function api(path, { method = 'GET', data, signal } = {}) {
+/** @param {string} path @param {{method?: string, data?: unknown, signal?: AbortSignal}} [options]
+ * @param {string|null} [sentToken] */
+async function api(path, { method = 'GET', data, signal } = {}, sentToken = token) {
   const unavailable = 'Сервер УПРА недоступен. Проверьте подключение к интернету и повторите попытку.'
   // Bound reads, including the history check before saving. Keep explicit deadlines and writes intact.
   const requestSignal = signal ?? (method === 'GET' ? AbortSignal.timeout(15000) : undefined)
@@ -44,7 +45,6 @@ async function api(path, { method = 'GET', data, signal } = {}) {
     ? 'Сервер УПРА не ответил вовремя. Повторите попытку.'
     : unavailable)
   let response
-  const sentToken = token
   const headers = {}
   if (data) headers['Content-Type'] = 'application/json'
   if (sentToken && path !== '/login') headers.Authorization = `Bearer ${sentToken}`
@@ -80,7 +80,7 @@ async function api(path, { method = 'GET', data, signal } = {}) {
     apiRelease.textContent = response.headers.get('X-FileUpra-Release') || 'версия неизвестна'
   }
   if (!response.ok) {
-    if (response.status === 401 && path !== '/login' && sentToken === token) {
+    if (response.status === 401 && path !== '/login' && path !== '/logout' && sentToken === token) {
       clearSession()
     }
     throw Object.assign(new Error(result.error || 'Не удалось получить данные.'), { status: response.status })
@@ -114,24 +114,42 @@ async function openWorkspace() {
   }
 }
 
+/** @param {string|null} value */
+async function endServerSession(value) {
+  try {
+    const result = await api('/logout', { method: 'POST', signal: AbortSignal.timeout(7000) }, value)
+    return result?.signedOut === true
+  } catch (error) {
+    return error instanceof Error && 'status' in error && error.status === 401
+  }
+}
+
 logout.addEventListener('click', async () => {
   logout.disabled = true
-  try {
-    await api('/logout', { method: 'POST', signal: AbortSignal.timeout(7000) })
-  } catch (error) {
-    if (!(error instanceof Error && 'status' in error && error.status === 401)) {
-      try {
-        sessionStorage.setItem('fileupra-logout-notice', 'Вы вышли на этом устройстве. Сервер не подтвердил отзыв сеанса.')
-      } catch { /* The optional notice must not prevent local logout. */ }
-    }
-  } finally {
-    clearSession()
+  if (!await endServerSession(token)) {
+    try {
+      sessionStorage.setItem('fileupra-logout-notice', 'Вы вышли на этом устройстве. Сервер не подтвердил отзыв сеанса.')
+    } catch { /* The optional notice must not prevent local logout. */ }
   }
+  clearSession()
 })
 /** @param {{token?: unknown}} session */
-function enter(session) {
+async function enter(session) {
   if (typeof session?.token !== 'string' || !session.token) throw new Error('Сервер не подтвердил вход. Повторите попытку.')
-  localStorage.setItem(tokenKey, session.token)
+  try {
+    localStorage.setItem(tokenKey, session.token)
+  } catch {
+    // The full session may not fit even when the small startup probe succeeded.
+    loginForm.reset()
+    loginStatus.textContent = 'Не удалось сохранить вход. Завершаем сеанс…'
+    const ended = await endServerSession(session.token)
+    if (!token) {
+      loginStatus.textContent = 'Разрешите сайту сохранять данные или освободите место в браузере и войдите снова.' +
+        (ended ? '' : ' Сервер не подтвердил завершение сеанса.')
+      password.focus()
+    }
+    return
+  }
   token = session.token
   loginForm.reset()
   loginStatus.textContent = ''
@@ -174,7 +192,7 @@ loginForm.addEventListener('submit', async event => {
   submit.disabled = true
   try {
     const session = await api('/login', { method: 'POST', data: { password: password.value }, signal: controller.signal })
-    enter(session)
+    await enter(session)
   } catch (error) {
     loginStatus.textContent = error instanceof Error ? error.message : 'Не удалось войти. Повторите попытку.'
     if (error instanceof Error && 'connection' in error && error.connection) loginStatus.before(connectionCheck)

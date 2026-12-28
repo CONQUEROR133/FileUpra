@@ -1,4 +1,5 @@
 import { escapeHtml as esc, sheetHeading } from './view-utils.js'
+import { readPreference, savePreference } from './preferences.js'
 const stamp=v=>new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})
 
 export function security(api,reset,enter){
@@ -17,7 +18,7 @@ export function security(api,reset,enter){
     login.querySelector('[data-login-status]').before(btn)
     btn.onclick=async()=>{
       btn.disabled=true
-      try{enter(await useKey(false))}catch{login.querySelector('[data-login-status]').textContent='Ключ не подтверждён. Войдите по паролю.'}
+      try{await enter(await useKey(false))}catch{login.querySelector('[data-login-status]').textContent='Ключ не подтверждён. Войдите по паролю.'}
       finally{btn.disabled=false}
     }
   }
@@ -30,6 +31,7 @@ export function security(api,reset,enter){
     dialog.innerHTML=`${sheetHeading('Настройки','settings-title')}
       <button class="preference" type="button" role="switch" data-theme>Тёмная тема</button>
       <button class="preference" type="button" role="switch" data-density>Компактный вид</button>
+      <div class="status" role="status" data-preference-status></div>
       <div data-devices><p role="status">Загружаем список устройств…</p></div>`
     // The settings item disappears with the popover. Return focus to its visible trigger.
     document.querySelector('.menu-toggle')?.focus({preventScroll:true})
@@ -42,7 +44,7 @@ export function security(api,reset,enter){
       control.onclick=()=>{
         const active=String(classes.toggle(key))
         control.setAttribute('aria-checked',active)
-        localStorage.setItem('upra-'+key,active)
+        dialog.querySelector('[data-preference-status]').textContent=savePreference(key,active)
       }
     }
     const el=dialog.querySelector('[data-devices]')
@@ -73,5 +75,5 @@ export function security(api,reset,enter){
       }
     }catch(e){el.textContent=e.message}
   }
-  for(const key of ['night','compact'])document.documentElement.classList.toggle(key,localStorage.getItem('upra-'+key)==='true')
+  for(const key of ['night','compact'])document.documentElement.classList.toggle(key,readPreference(key)==='true')
 }
