@@ -1,0 +1,9 @@
+.data/
+.pnpm-store/
+dist/
+dist-server/
+coverage/
+pnpm-lock.yaml
+.env
+.env.*
+browser-access.json

@@ -166,6 +166,8 @@ pnpm test:salary
 | `pnpm test:forecast` | Собственный Vite-сервер и временная база с тестовым декабрём. Проверяет прогноз, CSV, клавиатуру, касания и обновление данных |
 | `pnpm test:salary` | Собранный клиент и тестовые ответы API. Проверяет сценарии зарплаты, смены, несколько размеров экрана и отсутствие запросов на запись |
 
+Для проверки форматирования отдельных файлов используйте `pnpm exec prettier --check scripts/interaction-checks.mjs`, подставив нужные пути. [Профиль Prettier](.prettierrc.json) сохраняет тип окончания строк рабочей копии. Старые файлы приводятся к общему стилю постепенно. Проверка всего дерева пока не входит в CI.
+
 Вместо загрузки Chromium можно указать `FILEUPRA_TEST_CHROMIUM`. Все три сценария запускают свои серверы. Сборка с внешним API для этих проверок не подходит.
 
 [Verify FileUpra](.github/workflows/ci.yml) запускается для pull request и push в `main` с Node 24. В Ubuntu после установки с кэшем pnpm, `deps:report`, аудита, lint, typecheck, Vitest и сборки CI устанавливает Chromium с `--with-deps` и выполняет `test:browser` и `test:salary`. Отдельное задание Windows запускает `test:forecast` с Chromium из Playwright. [Особенность геометрии прогноза в Linux](docs/known-issues.md).

@@ -18,23 +18,32 @@ export async function verifyPasskey(browser, root) {
     await page.goto(origin)
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('WebAuthn.enable')
-    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
-      protocol: 'ctap2', transport: 'internal', hasResidentKey: true,
-      hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
-    } })
+    await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    })
     for (const register of [true, false]) {
-      const call = (step, data) => access.handle('POST /api/access/' + step, req, { register, ...data },
-        register ? token : undefined, { origin })
+      const call = (step, data) =>
+        access.handle('POST /api/access/' + step, req, { register, ...data }, register ? token : undefined, { origin })
       const options = await call('start')
-      const result = await page.evaluate(async ({ register, options }) => {
-        const publicKey = register
-          ? window.PublicKeyCredential.parseCreationOptionsFromJSON(options)
-          : window.PublicKeyCredential.parseRequestOptionsFromJSON(options)
-        const credential = register
-          ? await window.navigator.credentials.create({ publicKey })
-          : await window.navigator.credentials.get({ publicKey })
-        return credential.toJSON()
-      }, { register, options })
+      const result = await page.evaluate(
+        async ({ register, options }) => {
+          const publicKey = register
+            ? window.PublicKeyCredential.parseCreationOptionsFromJSON(options)
+            : window.PublicKeyCredential.parseRequestOptionsFromJSON(options)
+          const credential = register
+            ? await window.navigator.credentials.create({ publicKey })
+            : await window.navigator.credentials.get({ publicKey })
+          return credential.toJSON()
+        },
+        { register, options },
+      )
       const response = await call('finish', { result, challenge: options.challenge })
       if (register) assert.equal(response.ok, true)
       else assert.ok(response.token !== token && sessions.has(response.token))
