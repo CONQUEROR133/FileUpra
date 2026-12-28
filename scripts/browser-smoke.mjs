@@ -55,7 +55,8 @@ try {
   await startup.close()
   const noScript = await browser.newPage({ javaScriptEnabled: false })
   await noScript.goto(base)
-  await noScript.getByText(/включите JavaScript/).waitFor({ timeout: 5000 })
+  await noScript.locator('[data-startup] a').waitFor({ timeout: 5000 })
+  assert.match(await noScript.locator('[data-startup]').innerText(), /включите JavaScript/)
   assert.equal(await noScript.locator('#login').isVisible(), false)
   await noScript.close()
 
