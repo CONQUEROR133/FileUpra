@@ -38,6 +38,11 @@ window.addEventListener('storage', event => {
 /** @param {string} path @param {{method?: string, data?: unknown, signal?: AbortSignal}} [options] */
 async function api(path, { method = 'GET', data, signal } = {}) {
   const unavailable = 'Сервер УПРА недоступен. Проверьте подключение к интернету и повторите попытку.'
+  // Bound reads, including the history check before saving. Keep explicit deadlines and writes intact.
+  const requestSignal = signal ?? (method === 'GET' ? AbortSignal.timeout(15000) : undefined)
+  const requestError = () => new Error(method === 'GET' && requestSignal?.reason?.name === 'TimeoutError'
+    ? 'Сервер УПРА не ответил вовремя. Повторите попытку.'
+    : unavailable)
   let response
   const sentToken = token
   const headers = {}
@@ -49,10 +54,10 @@ async function api(path, { method = 'GET', data, signal } = {}) {
       headers,
       body: data ? JSON.stringify(data) : undefined,
       cache: 'no-store',
-      signal,
+      signal: requestSignal,
     })
   } catch {
-    if (path !== '/login') throw new Error(unavailable)
+    if (path !== '/login') throw requestError()
     const message = signal?.aborted ? 'Сервер не ответил за 15 секунд.'
       : navigator.onLine === false ? 'Нет подключения к интернету.'
       : 'Браузер не смог связаться с сервером УПРА.'
@@ -68,7 +73,7 @@ async function api(path, { method = 'GET', data, signal } = {}) {
   try {
     result = await response.json()
   } catch {
-    if (path !== '/login') throw new Error(unavailable)
+    if (path !== '/login') throw requestError()
     throw Object.assign(new Error(signal?.aborted ? 'Сервер не ответил за 15 секунд.' : 'Ответ сервера получен не полностью.'), { connection: true })
   }
   if (response.ok && sentToken && path !== '/login') {
