@@ -55,7 +55,8 @@ export default defineConfig(({ mode, command }) => {
       },
       workbox: {
         skipWaiting: true, clientsClaim: true,
-        globPatterns: ['**/*.{html,js,css,png,webmanifest}'],
+        // VitePWA adds the manifest and its icons separately, with their own revisions.
+        globPatterns: ['**/*.{html,js,css}'],
         // Both interactive views share React and are fetched only on first use.
         globIgnores: ['ocr/**', 'assets/{forecast-view,salary-planner,jsx-runtime}-*.{css,js}'],
         runtimeCaching: [{

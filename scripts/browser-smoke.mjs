@@ -502,6 +502,18 @@ try {
   await context.setOffline(true)
   await page.reload()
   await page.locator('#schedule h1').waitFor({ timeout: 5000 })
+  const offline = await page.evaluate(async () => {
+    const manifest = await fetch(document.querySelector('link[rel=manifest]').href)
+    const { icons } = await manifest.json()
+    const available = await Promise.all(icons.map(async icon => {
+      const response = await fetch(new URL(icon.src, manifest.url))
+      return response.ok && response.headers.get('content-type') === 'image/png' && (await response.blob()).size > 0
+    }))
+    const entries = await Promise.all((await caches.keys()).map(async key => (await caches.open(key)).keys()))
+    const cachedApi = entries.flat().some(request => new URL(request.url).pathname.startsWith('/api/'))
+    return { available, cachedApi }
+  })
+  assert.deepEqual(offline, { available: [true, true], cachedApi: false })
   await menu.click()
   assert.equal(await page.locator('[data-page=schedule]').isVisible(), true)
   assert.equal(await page.locator('[data-logout]').isVisible(), true)
