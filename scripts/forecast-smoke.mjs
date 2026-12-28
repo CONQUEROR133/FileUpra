@@ -305,12 +305,36 @@ try{
   phone.on('pageerror',err=>errors.push(err.message))
   await phone.route(/^https?:\/\//,route=>new URL(route.request().url()).origin===base?
     route.continue():route.abort('blockedbyclient'))
-  await login(phone,'forecast')
+  // Hold each response until its loading state can be measured, even on a fast machine.
+  const workspace = Promise.withResolvers()
+  const firstGoals = Promise.withResolvers()
+  await phone.route('**/src/workspace.js*', async route => {
+    await workspace.promise
+    await route.continue()
+  }, { times: 1 })
+  await phone.route(goalsUrl, async route => {
+    await firstGoals.promise
+    await route.continue()
+  }, { times: 1 })
+  let titleY
+  try {
+    await login(phone,'forecast')
+    await phone.locator('[data-opening]').waitFor()
+    assert.equal(await phone.evaluate(() => document.body.getBoundingClientRect().top), 0)
+    workspace.resolve()
+    await phone.locator('#goals[aria-busy] h1').waitFor()
+    titleY = (await phone.locator('#goals-title').boundingBox()).y
+  } finally {
+    workspace.resolve()
+    firstGoals.resolve()
+  }
   const mobile=phone.locator('#forecast')
   await mobile.locator('[data-projected]').waitFor()
   assert.equal(phone.url(),base+'/#goals')
   assert.equal(amount(await mobile.locator('[data-projected]').innerText()),13993758)
   await phone.locator('.sales-close').tap()
+  assert.ok(Math.abs((await phone.locator('#goals-title').boundingBox()).y - titleY) < 1,
+    'Loading the briefing button must not shift the overview title')
   await phone.locator('.sales-plan tbody tr').nth(1).tap({position:{x:165,y:27}})
   await mobile.locator('.fc-offer button').tap()
   assert.equal(amount(await mobile.locator('[data-projected]').innerText()),963425)
