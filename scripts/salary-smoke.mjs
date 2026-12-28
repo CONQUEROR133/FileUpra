@@ -66,7 +66,13 @@ try {
   }
   const a11y=async label=>{
     if (!process.env.FILEUPRA_AXE_PATH) return
-    if (!await page.evaluate(()=>Boolean(window.axe))) await page.addScriptTag({path:process.env.FILEUPRA_AXE_PATH})
+    if (!await page.evaluate(()=>Boolean(window.axe))) {
+      const url = base + '/test-axe.js'
+      await page.route(url, route => route.fulfill({
+        path: process.env.FILEUPRA_AXE_PATH, contentType: 'text/javascript',
+      }), { times: 1 })
+      await page.addScriptTag({ url })
+    }
     const violations=await page.evaluate(async()=>{
       const tags=['wcag2a','wcag2aa','wcag21a','wcag21aa','best-practice']
       const results=await window.axe.run(document,{runOnly:{type:'tag',values:tags}})

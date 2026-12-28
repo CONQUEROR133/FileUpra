@@ -54,6 +54,8 @@ async function verifyAccess(t, publicDemo, shared = false) {
   }
   const wrongOrigin = await fetch(`${base}/api/goals`, { headers: { ...login, Origin: 'https://other.example.com' } })
   assert.equal(wrongOrigin.status, 403)
+  assert.equal(wrongOrigin.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(wrongOrigin.headers.get('cache-control'), 'no-store')
   assert.equal(wrongOrigin.headers.get('access-control-allow-origin'), null)
   await wrongOrigin.json()
 
@@ -62,6 +64,7 @@ async function verifyAccess(t, publicDemo, shared = false) {
     headers: { ...headers, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'content-type' },
   })
   assert.equal(preflight.status, 204)
+  assert.equal(preflight.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(preflight.headers.get('access-control-allow-origin'), access.origin)
   assert.match(preflight.headers.get('access-control-allow-methods'), /\bPUT\b/)
 
@@ -78,6 +81,8 @@ async function verifyAccess(t, publicDemo, shared = false) {
   }
   const auth = await signin(password)
   assert.equal(auth.status, 200)
+  assert.equal(auth.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(auth.headers.get('cache-control'), 'no-store')
   headers.Authorization = contentHeaders.Authorization = `Bearer ${(await auth.json()).token}`
   const row = Array(48).fill('')
   row[0] = 'Магазин'
