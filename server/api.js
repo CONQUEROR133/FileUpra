@@ -186,15 +186,17 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
         return respond(response, access.issue(request,'Вход по паролю'))
       }
       const token = /^Bearer ([\w-]+)$/.exec(request.headers.authorization ?? '')?.[1]
+      const authenticated = sessions.get(token) > Date.now()
+      if (release && authenticated) {
+        response.setHeader('X-FileUpra-Release', release)
+        response.setHeader('Access-Control-Expose-Headers', 'X-FileUpra-Release')
+      }
+      // Passkey sign-in starts without a session. The access manager checks each action.
       if (url.pathname.startsWith('/api/access')) {
         const data = request.method==='POST' ? await readBody(request) : {}
         return respond(response, await access.handle(action,request,data ?? {},token,remoteAccess))
       }
-      if (!(sessions.get(token) > Date.now())) throw new RequestError(401, 'Введите пароль для входа.')
-      if (release) {
-        response.setHeader('X-FileUpra-Release', release)
-        response.setHeader('Access-Control-Expose-Headers', 'X-FileUpra-Release')
-      }
+      if (!authenticated) throw new RequestError(401, 'Введите пароль для входа.')
       if (action === 'POST /api/logout') {
         access.audit(request,'Выход')
         sessions.delete(token)
