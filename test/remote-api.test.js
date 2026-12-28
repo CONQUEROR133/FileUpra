@@ -31,7 +31,8 @@ async function verifyAccess(t, publicDemo, shared = false) {
       working.db.prepare('INSERT INTO schedule (month,payload,revision) VALUES (?,?,?)').run(month, workingRows, 7)
     } finally { working.close() }
   }
-  const api = createApi(env, { publicDemo, browserAccess })
+  const release = '0.26.0 (test)'
+  const api = createApi(env, { publicDemo, browserAccess, release })
   const server = createServer((req, res) => {
     void api.handle(req, res, () => res.writeHead(404).end(), access)
   })
@@ -54,6 +55,8 @@ async function verifyAccess(t, publicDemo, shared = false) {
   }
   const wrongOrigin = await fetch(`${base}/api/goals`, { headers: { ...login, Origin: 'https://other.example.com' } })
   assert.equal(wrongOrigin.status, 403)
+  assert.equal(wrongOrigin.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(wrongOrigin.headers.get('cache-control'), 'no-store')
   assert.equal(wrongOrigin.headers.get('access-control-allow-origin'), null)
   await wrongOrigin.json()
 
@@ -62,10 +65,15 @@ async function verifyAccess(t, publicDemo, shared = false) {
     headers: { ...headers, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'content-type' },
   })
   assert.equal(preflight.status, 204)
+  assert.equal(preflight.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(preflight.headers.get('access-control-allow-origin'), access.origin)
   assert.match(preflight.headers.get('access-control-allow-methods'), /\bPUT\b/)
 
   const date = today()
+  const anonymousAccess = await fetch(`${base}/api/access`, { headers })
+  assert.equal(anonymousAccess.status, 401)
+  assert.equal(anonymousAccess.headers.get('x-fileupra-release'), null)
+  await anonymousAccess.json()
   const contentHeaders = { ...headers, 'Content-Type': 'application/json' }
   const signin = password => fetch(`${base}/api/login`, { method: 'POST', headers: contentHeaders, body: JSON.stringify({ password }) })
   assert.equal((await signin('invalid')).status, 401)
@@ -78,6 +86,8 @@ async function verifyAccess(t, publicDemo, shared = false) {
   }
   const auth = await signin(password)
   assert.equal(auth.status, 200)
+  assert.equal(auth.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(auth.headers.get('cache-control'), 'no-store')
   headers.Authorization = contentHeaders.Authorization = `Bearer ${(await auth.json()).token}`
   const row = Array(48).fill('')
   row[0] = 'Магазин'
@@ -112,7 +122,11 @@ async function verifyAccess(t, publicDemo, shared = false) {
   assert.equal((await restore()).status,200)
   assert.equal((await restore()).status,409)
   assert.deepEqual((await history()).map(r=>r.revision),[3,2,1])
-  const sessions=await (await fetch(base+'/api/access',{headers})).json()
+  const settings = await fetch(base + '/api/access', { headers })
+  assert.equal(settings.status, 200)
+  assert.equal(settings.headers.get('x-fileupra-release'), release)
+  assert.equal(settings.headers.get('access-control-expose-headers'), 'X-FileUpra-Release')
+  const sessions = await settings.json()
   assert.equal(sessions.devices.filter(d=>d.current).length,1)
   assert.ok(sessions.events.some(e=>e.action.includes('Восстановлен')))
   const rows = [{ name: row[1], days: Array(daysInMonth(month)).fill('') }]

@@ -56,6 +56,11 @@ const server = createServer((request, response) => {
       response.writeHead(404).end()
       return
     }
+    if (extname(file) === '.html') {
+      response.setHeader('Content-Security-Policy', "frame-ancestors 'self'")
+      response.setHeader('X-Frame-Options', 'SAMEORIGIN')
+      response.setHeader('Referrer-Policy', 'same-origin')
+    }
     response.writeHead(200, {
       'Content-Type': types.get(extname(file)) ?? 'application/octet-stream',
       'X-Content-Type-Options': 'nosniff',

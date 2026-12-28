@@ -39,6 +39,8 @@ export async function verifyAnalytics(page, base, navigate) {
   await navigate('analytics')
   const current = await fetching
   assert.equal(current.status(), 200)
+  assert.equal(await section.locator('h1:focus').count(), 1)
+  assert.equal(await page.title(), 'УПРА · Аналитика')
   const headers = { authorization: (await current.request().allHeaders()).authorization }
   assert.equal((await page.request.get(endpoint + 'x', { headers })).status(), 400)
   const put = async (path, data) => {
@@ -93,5 +95,30 @@ export async function verifyAnalytics(page, base, navigate) {
   await choose.fill('2024-01')
   await section.locator('.empty-state').waitFor()
   assert.equal(await section.locator('[data-an-needed]').count(), 0)
+  // Exercise both the native picker and browsers that fall back to a plain text field.
+  const field = section.getByLabel('Месяц аналитики')
+  const reads = []
+  const track = req => {
+    if (req.url().includes('/api/analytics?')) reads.push(req.url())
+  }
+  page.on('request', track)
+  await field.fill('')
+  assert.equal(await field.getAttribute('aria-invalid'), 'true')
+  await field.evaluate(input => { input.type = 'text' })
+  for (const [value, expected] of [['2024-13', /ГГГГ-ММ/], ['9999-12', /прошедший/]]) {
+    await field.fill(value)
+    await field.blur()
+    await section.locator('[data-an-refresh]').click()
+    assert.match(await section.locator('#an-month-error').innerText(), expected)
+    assert.equal(await field.getAttribute('aria-describedby'), 'an-month-error')
+  }
+  page.off('request', track)
+  assert.deepEqual(reads, [])
+  await field.fill(month)
+  await field.blur()
+  await section.locator('[data-an-needed]').waitFor()
+  assert.equal(await field.getAttribute('aria-invalid'), null)
+  assert.equal(await field.getAttribute('aria-describedby'), null)
+  await field.evaluate(input => { input.type = 'month' })
   await page.setViewportSize({ width: 390, height: 844 })
 }

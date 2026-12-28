@@ -43,6 +43,48 @@ try {
   assert.ok(base, line)
   browser = await chromium.launch({ executablePath: process.env.FILEUPRA_TEST_CHROMIUM || undefined })
   await verifyPasskey(browser, root)
+  // The initial HTML must remain usable even when the entry module never runs.
+  const startup = await browser.newPage({ serviceWorkers: 'block' })
+  await startup.route('**/assets/index-*.js', route => route.abort(), { times: 1 })
+  await startup.goto(base)
+  await startup.locator('[data-startup] a').click({ timeout: 5000 })
+  await startup.locator('#login').waitFor({ timeout: 5000 })
+  await startup.waitForFunction(() => window.performance.getEntriesByName('first-contentful-paint').length > 0,
+    null, { timeout: 5000 })
+  assert.equal(await startup.locator('[data-startup]').isVisible(), false)
+  await startup.close()
+  const noScript = await browser.newPage({ javaScriptEnabled: false })
+  await noScript.goto(base)
+  await noScript.locator('[data-startup] a').waitFor({ timeout: 5000 })
+  assert.match(await noScript.locator('[data-startup]').innerText(), /включите JavaScript/)
+  assert.equal(await noScript.locator('#login').isVisible(), false)
+  await noScript.close()
+
+  for (const blocked of ['localStorage', 'sessionStorage', 'quota']) {
+    const restricted = await browser.newPage({ serviceWorkers: 'block' })
+    const failures = []
+    restricted.on('pageerror', error => failures.push(error.message))
+    restricted.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/api/')) failures.push('Unexpected API request')
+    })
+    await restricted.addInitScript(key => {
+      if (key === 'quota') {
+        window.Storage.prototype.setItem = () => { throw new window.DOMException('Full', 'QuotaExceededError') }
+      } else {
+        Object.defineProperty(window, key, { get() { throw new window.DOMException('Denied', 'SecurityError') } })
+      }
+    }, blocked)
+    await restricted.goto(base)
+    if (blocked === 'sessionStorage') {
+      assert.equal(await restricted.locator('#login input').isVisible(), true)
+    } else {
+      assert.equal(await restricted.locator('#login').isVisible(), false)
+      assert.equal(await restricted.locator('[data-startup] a').isVisible(), true)
+      assert.match(await restricted.locator('[data-startup]').innerText(), /сохранять данные/)
+    }
+    assert.deepEqual(failures, [])
+    await restricted.close()
+  }
   // A failed dynamic import must not strand an authenticated user on a blank page.
   const interrupted = await browser.newContext({ serviceWorkers: 'block' })
   const retryPage = await interrupted.newPage()
@@ -75,6 +117,12 @@ try {
   })
   const page = await context.newPage()
   const menu = page.getByRole('button', { name: 'Меню', exact: true })
+  async function checkLocation(id) {
+    const heading = page.locator('#' + id + ' h1:focus')
+    await heading.waitFor({ timeout: 5000 })
+    assert.equal(await page.title(), 'УПРА · ' + await heading.textContent())
+    assert.equal(await page.locator('.rail-link[aria-current="location"]').getAttribute('data-page'), id)
+  }
   async function navigate(id) {
     const link = page.locator('[data-page='+id+']')
     if (!await link.isVisible()) await menu.click()
@@ -84,14 +132,43 @@ try {
   const errors = []
   const beforeLogin = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.text().startsWith('CSP violation:')) errors.push(message.text())
+  })
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', event => {
+      console.error('CSP violation:', event.effectiveDirective)
+    })
+  })
   function recordRequest(req) {
     if (new URL(req.url()).pathname.startsWith('/api/')) beforeLogin.push(req.url())
   }
   page.on('request', recordRequest)
-  await page.goto(base, { waitUntil: 'networkidle' })
+  const documentResponse = await page.goto(base, { waitUntil: 'networkidle' })
+  assert.equal(documentResponse.headers()['content-security-policy'], "frame-ancestors 'self'")
+  assert.equal(documentResponse.headers()['x-frame-options'], 'SAMEORIGIN')
+  assert.equal(documentResponse.headers()['referrer-policy'], 'same-origin')
+  assert.equal(documentResponse.headers()['x-content-type-options'], 'nosniff')
+  assert.equal(await page.locator('meta[name=referrer]').getAttribute('content'), 'same-origin')
+  const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+  assert.ok(policy.split('; ').includes("script-src 'self'"))
+  assert.ok(policy.split('; ').includes("connect-src 'self'"))
   assert.equal(await page.locator('#login').isVisible(), true)
   assert.deepEqual(beforeLogin, [])
   page.off('request', recordRequest)
+  const meta = selector => page.locator('head meta[' + selector + ']').getAttribute('content')
+  assert.equal(await meta('name="robots"'), 'noindex')
+  assert.match(await meta('name="description"'), /вход/)
+  assert.equal(await meta('property="og:title"'), await page.title())
+  const site = new URL(await meta('property="og:url"'))
+  const image = new URL(await meta('property="og:image"'))
+  assert.equal(site.protocol, 'https:')
+  assert.equal(image.href, new URL('icon-512.png', site).href)
+  for (const path of ['icon-512.png', await page.locator('link[rel="icon"]').getAttribute('href')]) {
+    const icon = await page.request.get(new URL(path, base).href)
+    assert.equal(icon.status(), 200)
+    assert.equal(icon.headers()['content-type'], 'image/png')
+  }
   await page.locator('#login input').fill(password)
   const submitLogin = page.locator('#login .button-primary')
   const probe = page.getByRole('button', { name: 'Проверить связь' })
@@ -115,9 +192,16 @@ try {
   assert.equal(await probe.count(), 0)
   await submitLogin.click()
   await page.locator('#login').waitFor({ state: 'hidden' })
-  await navigate('payroll')
+  await checkLocation('goals')
+  await menu.press('Enter')
+  await page.locator('[data-page=payroll]').press('Enter')
+  await checkLocation('payroll')
   await page.locator('#payroll .pay-empty a[href="#report"]').click()
-  await page.locator('#report').waitFor()
+  await checkLocation('report')
+  await page.goBack()
+  await checkLocation('payroll')
+  await page.goForward()
+  await checkLocation('report')
   const reportInput = page.locator('textarea[name=report]')
   const reportPreview = page.locator('#report .preview-panel')
   assert.equal(await reportPreview.isVisible(), false)
@@ -146,6 +230,33 @@ try {
   await page.locator('textarea[name=report]').fill([
     reportRow(names[0], '7000000'), reportRow(names[1], '9000000'), reportRow('', '16000000', true),
   ].join('\n'))
+  // Expire only the synchronous start of the history check. The next submit must still work.
+  const draft = await reportInput.inputValue()
+  const earlyWrites = []
+  const recordWrite = request => {
+    if (request.method() === 'PUT') earlyWrites.push(new URL(request.url()).pathname)
+  }
+  page.on('request', recordWrite)
+  const readTimeout = await page.evaluate(() => {
+    const timeout = window.AbortSignal.timeout
+    let ms
+    window.AbortSignal.timeout = duration => {
+      ms = duration
+      return window.AbortSignal.abort(new window.DOMException('Test timeout', 'TimeoutError'))
+    }
+    try {
+      document.querySelector('[data-report]').requestSubmit()
+      return ms
+    } finally {
+      window.AbortSignal.timeout = timeout
+    }
+  })
+  assert.equal(readTimeout, 15000)
+  await page.locator('[data-feedback]').getByText(/не ответил вовремя/).waitFor({ timeout: 5000 })
+  assert.equal(await reportInput.isEditable(), true)
+  assert.equal(await reportInput.inputValue(), draft)
+  page.off('request', recordWrite)
+  assert.deepEqual(earlyWrites, [])
   const written = page.waitForResponse(r => r.url().endsWith('/api/report') && r.request().method() === 'PUT')
   await page.locator('[data-report] button[type=submit]').click()
   assert.equal((await written).status(), 200)
@@ -167,6 +278,7 @@ try {
     await route.fulfill({response,json})
   },{times:1})
   await navigate('growth')
+  await checkLocation('growth')
   await page.locator('#growth .sp-shell > summary').click()
   assert.match(await page.locator('#growth .sp-grid').first().innerText(),/716.000/)
   await page.locator('#growth .sp-team > summary').click()
@@ -240,9 +352,12 @@ try {
   await page.locator('.person-link').first().click()
   await page.locator('[data-more] .numbers').waitFor()
   await page.locator('[data-person-dialog] button').click()
+  const apiRelease = page.locator('[data-api-release]')
+  assert.equal(await apiRelease.textContent(), releaseLabel(manifest))
   await menu.click()
   await page.locator('[data-settings]').click()
   await page.locator('[data-all]').waitFor()
+  assert.equal(await apiRelease.textContent(), releaseLabel(manifest))
   for (const selector of ['[data-theme]', '[data-density]']) {
     const control = page.locator(selector)
     assert.equal(await control.getAttribute('role'), 'switch')
@@ -255,6 +370,7 @@ try {
   await page.locator('.sheet[open] form button').click()
   await page.locator('.menu-toggle:focus').waitFor({timeout:1500})
   await navigate('game')
+  await checkLocation('game')
   await page.locator('.gm-hero').waitFor({timeout:6000})
   assert.equal(await page.locator('[data-player] option').count(),2)
   await page.locator('[data-player]').selectOption({index:1})
@@ -361,6 +477,7 @@ try {
   }
   await page.setViewportSize({width:390,height:844})
   await navigate('schedule')
+  await checkLocation('schedule')
   const tools = page.locator('[data-schedule-tools]')
   await tools.waitFor()
   assert.equal(await tools.evaluate(el => el.open), true)
@@ -415,6 +532,18 @@ try {
   await context.setOffline(true)
   await page.reload()
   await page.locator('#schedule h1').waitFor({ timeout: 5000 })
+  const offline = await page.evaluate(async () => {
+    const manifest = await fetch(document.querySelector('link[rel=manifest]').href)
+    const { icons } = await manifest.json()
+    const available = await Promise.all(icons.map(async icon => {
+      const response = await fetch(new URL(icon.src, manifest.url))
+      return response.ok && response.headers.get('content-type') === 'image/png' && (await response.blob()).size > 0
+    }))
+    const entries = await Promise.all((await caches.keys()).map(async key => (await caches.open(key)).keys()))
+    const cachedApi = entries.flat().some(request => new URL(request.url).pathname.startsWith('/api/'))
+    return { available, cachedApi }
+  })
+  assert.deepEqual(offline, { available: [true, true], cachedApi: false })
   await menu.click()
   assert.equal(await page.locator('[data-page=schedule]').isVisible(), true)
   assert.equal(await page.locator('[data-logout]').isVisible(), true)
@@ -446,6 +575,45 @@ try {
   await lists.first().selectOption('1')
   await history.locator('.sa-quality').waitFor()
   await checkWidth()
+  // An old request can fail after a newer history selection has already loaded.
+  const historyMonth = history.locator('input[type=month]')
+  const originalMonth = await historyMonth.inputValue()
+  const delayedHistory = base + '/api/history?month=2001-01'
+  const resumeHistory = Promise.withResolvers()
+  await page.route(delayedHistory, async route => {
+    await resumeHistory.promise
+    await route.fulfill({ status: 503, json: { error: 'Ошибка предыдущего месяца' } })
+  }, { times: 1 })
+  const firstRead = page.waitForRequest(delayedHistory)
+  try {
+    await historyMonth.fill('2001-01')
+    await firstRead
+    await historyMonth.fill(originalMonth)
+    await lists.first().waitFor({ timeout: 5000 })
+  } finally {
+    resumeHistory.resolve()
+  }
+  const lateResponse = await (await firstRead).response()
+  await lateResponse.finished()
+  await page.waitForLoadState('networkidle')
+  assert.equal(await lists.first().isVisible(), true)
+  const invalidReads = []
+  const watchHistory = req => {
+    if (req.url().includes('/api/history?')) invalidReads.push(req.url())
+  }
+  page.on('request', watchHistory)
+  await historyMonth.fill('')
+  await history.getByRole('button', { name: 'Обновить историю' }).click()
+  await history.getByRole('status').filter({ hasText: /ГГГГ-ММ/ }).waitFor({ timeout: 5000 })
+  assert.equal(await historyMonth.getAttribute('aria-invalid'), 'true')
+  assert.equal(await historyMonth.getAttribute('aria-describedby'), 'history-list')
+  assert.match(await history.locator('#history-list').innerText(), /ГГГГ-ММ/)
+  page.off('request', watchHistory)
+  assert.deepEqual(invalidReads, [])
+  await historyMonth.fill(originalMonth)
+  await lists.first().waitFor({ timeout: 5000 })
+  assert.equal(await historyMonth.getAttribute('aria-invalid'), null)
+  assert.equal(await historyMonth.getAttribute('aria-describedby'), null)
   await verifyAnalytics(page, base, navigate)
   await menu.click()
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()

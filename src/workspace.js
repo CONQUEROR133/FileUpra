@@ -193,11 +193,17 @@ function renderReport(container,api) {
 }
 
 export function startWorkspace(api, signedIn) {
-  const nav = document.querySelector('.rail-nav')
-  const menu = document.querySelector('#app-menu')
-  const toggle = document.querySelector('.menu-toggle')
+  /** @param {string} selector */
+  function navigationElement(selector) {
+    const element = document.querySelector(selector)
+    if (!(element instanceof HTMLElement)) throw new Error('Нет элемента навигации ' + selector)
+    return element
+  }
+  const nav = navigationElement('.rail-nav')
+  const menu = navigationElement('#app-menu')
+  const toggle = navigationElement('.menu-toggle')
   const mobile = matchMedia('(max-width: 850px)')
-  const refresh = menu.querySelector('[data-refresh]')
+  const refresh = navigationElement('#app-menu [data-refresh]')
   function placeNavigation() {
     if (menu.matches(':popover-open')) menu.hidePopover()
     if (mobile.matches) menu.prepend(nav)
@@ -206,36 +212,61 @@ export function startWorkspace(api, signedIn) {
   mobile.addEventListener('change', placeNavigation)
   placeNavigation()
   menu.addEventListener('click', event => {
-    if (event.target.closest('button, a')) menu.hidePopover()
+    if (event.target instanceof Element && event.target.closest('button, a')) menu.hidePopover()
   })
   const links = nav.querySelectorAll('[data-page]')
-  const sections = [...document.querySelectorAll('main > .workspace-section')]
+  const sections = [...document.querySelectorAll('main > .workspace-section')].filter(el => el instanceof HTMLElement)
+  /** @param {string} id */
+  function sectionById(id) {
+    const section = sections.find(item => item.id === id)
+    if (!section) throw new Error('Нет раздела ' + id)
+    return section
+  }
+  const goals = sectionById('goals')
+  const analytics = sectionById('analytics')
+  /** @param {HTMLElement} section */
+  function sectionHeading(section) {
+    const heading = section.querySelector('h1')
+    if (!heading) throw new Error('Нет заголовка раздела ' + section.id)
+    heading.tabIndex = -1
+    return heading
+  }
   function selectSection() {
     if (menu.matches(':popover-open')) menu.hidePopover()
     const hash = location.hash.slice(1)
     // Existing bookmarks now open the turnover detail from the overview.
     const fromForecast = hash === 'forecast'
     if (fromForecast) history.replaceState(null, '', '#goals')
-    const selected = sections.some(section => section.id === hash) ? hash : 'goals'
+    const active = sections.find(section => section.id === hash) ?? goals
+    const selected = active.id
     for (const section of sections) section.hidden = section.id !== selected
+    const heading = sectionHeading(active)
+    document.title = 'УПРА · ' + heading.textContent
     links.forEach(link => {
-      if (link.dataset.page === selected) link.setAttribute('aria-current', 'location')
+      if (link.getAttribute('data-page') === selected) link.setAttribute('aria-current', 'location')
       else link.removeAttribute('aria-current')
     })
     refresh.hidden = selected !== 'goals'
     if (!signedIn()) return
     if (selected === 'schedule') void refreshRoster()
     if (selected === 'goals') void refreshGoals(false, fromForecast)
-    else document.querySelector('#goals [data-forecast-dialog][open]')?.close()
+    else {
+      const forecast = goals.querySelector('[data-forecast-dialog][open]')
+      if (forecast instanceof HTMLDialogElement) forecast.close()
+    }
     if (selected === 'game') void refreshGame()
     if (selected === 'growth') void refreshGrowth()
     if (selected === 'analytics') void openAnalytics()
     if (selected === 'payroll') void refreshPayroll()
     if (selected === 'report') openReport()
     window.scrollTo(0, 0)
+    // The shell is unhidden immediately after startWorkspace returns on sign-in.
+    queueMicrotask(() => {
+      if (!active.hidden && !document.querySelector('dialog[open]')) heading.focus({ preventScroll: true })
+    })
   }
 
-  const analytics = document.querySelector('#analytics')
+  /** @type {(() => Promise<void>) | undefined} */
   let refreshAnalytics
   async function openAnalytics() {
     if (!refreshAnalytics) {
@@ -243,7 +274,10 @@ export function startWorkspace(api, signedIn) {
       panelMessage(status, 'Открываем аналитику…')
       try {
         const { renderAnalytics } = await import('./analytics-view.js')
+        // The lazy view replaces its placeholder heading. Respect any intervening Tab.
+        const restoreFocus = analytics.querySelector('h1') === document.activeElement
         refreshAnalytics ??= renderAnalytics(analytics, api)
+        if (restoreFocus && !analytics.hidden) sectionHeading(analytics).focus({ preventScroll: true })
       } catch {
         panelMessage(status, 'Не удалось открыть аналитику. Обновите страницу.', 'error')
         return
@@ -251,16 +285,16 @@ export function startWorkspace(api, signedIn) {
     }
     if (!analytics.hidden && signedIn()) await refreshAnalytics()
   }
-  const refreshGoals = renderGoals(document.querySelector('#goals'), api, signedIn)
+  const refreshGoals = renderGoals(goals, api, signedIn)
   refresh.onclick = () => void refreshGoals()
-  const refreshGrowth = renderGrowth(document.querySelector('#growth'), api, signedIn)
-  const refreshPayroll = renderPayroll(document.querySelector('#payroll'), { api, dateLabel })
-  const refreshGame = renderGame(document.querySelector('#game'),api,key=>{
+  const refreshGrowth = renderGrowth(sectionById('growth'), api, signedIn)
+  const refreshPayroll = renderPayroll(sectionById('payroll'), { api, dateLabel })
+  const refreshGame = renderGame(sectionById('game'),api,key=>{
     refreshPayroll.chooseSeller(key)
     location.hash='payroll'
   })
-  const refreshRoster = renderSchedule(document.querySelector('#schedule'), { api })
-  const openReport = renderReport(document.querySelector('#report'),api)
+  const refreshRoster = renderSchedule(sectionById('schedule'), { api })
+  const openReport = renderReport(sectionById('report'),api)
   window.addEventListener('hashchange', selectSection)
   selectSection()
 }

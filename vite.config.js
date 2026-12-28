@@ -25,6 +25,22 @@ export default defineConfig(({ mode, command }) => {
       watch: { ignored: ['**/.data/**','**/.pnpm-store/**','**/dist-server/**'] },
     },
     plugins: [react(), {
+      name: 'fileupra-page-policy',
+      apply: 'build',
+      transformIndexHtml() {
+        // Pages serves a static document. Only include the API origin, never its raw URL.
+        const api = URL.parse(env.VITE_API_URL ?? '')
+        const remote = api && ['https:', 'http:'].includes(api.protocol) ? ' ' + api.origin : ''
+        const content = [
+          "base-uri 'none'", "object-src 'none'", "form-action 'self'", "frame-src 'none'",
+          "script-src 'self'", "worker-src 'self'", "connect-src 'self'" + remote,
+        ].join('; ')
+        return [
+          { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content }, injectTo: 'head-prepend' },
+          { tag: 'meta', attrs: { name: 'referrer', content: 'same-origin' }, injectTo: 'head-prepend' },
+        ]
+      },
+    }, {
       name: 'fileupra-release',
       generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'release.json', source: JSON.stringify(release) })
@@ -39,7 +55,8 @@ export default defineConfig(({ mode, command }) => {
       },
       workbox: {
         skipWaiting: true, clientsClaim: true,
-        globPatterns: ['**/*.{html,js,css,png,webmanifest}'],
+        // VitePWA adds the manifest and its icons separately, with their own revisions.
+        globPatterns: ['**/*.{html,js,css}'],
         // Both interactive views share React and are fetched only on first use.
         globIgnores: ['ocr/**', 'assets/{forecast-view,salary-planner,jsx-runtime}-*.{css,js}'],
         runtimeCaching: [{

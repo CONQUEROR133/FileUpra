@@ -55,7 +55,8 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-width: 0; line-height: 1.5; padding-bottom: env(safe-area-inset-bottom); }
+/* Keep the opening panel's top margin inside the body while the workspace loads. */
+body { display: flow-root; margin: 0; min-width: 0; line-height: 1.5; padding-bottom: env(safe-area-inset-bottom); }
 h1, h2, h3, p { margin: 0; }
 h1, h2, h3, b, strong, th { font-weight: 600; }
 h1 { font-size: 2rem; line-height: 1.25; letter-spacing: -.025em; }
@@ -101,6 +102,14 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .app-shell[hidden]+.credit { display: none; }
 [data-opening] { margin: 20vh auto; width: min(28rem,90%); padding: 16px; text-align: center; }
 [data-opening] button { margin: 16px 8px 0; }
+[data-startup] {
+  margin: 20vh auto; width: min(28rem,90%); padding: 16px; text-align: center;
+  animation: wait-for-startup 1s step-end;
+}
+[data-startup] p { margin-block: 12px; }
+[data-startup] a { display: block; padding: 12px; }
+[data-startup][data-storage-error] { animation: none; }
+@keyframes wait-for-startup { from { visibility: hidden; } }
 
 /* All dialogs share the same close target and backdrop. */
 html:has(dialog[open]) { overflow: hidden; }
@@ -153,11 +162,12 @@ dialog::backdrop { background: var(--scrim); }
 :where(button:enabled, summary, .rail-link):active { opacity: .8; }
 @media (prefers-reduced-motion: no-preference) {
   :where(button, select, summary, .rail-link, .sales-link, .shift-input) {
-    transition: color var(--ease), background-color var(--ease), border-color var(--ease), opacity var(--ease);
+    /* Switch text and surfaces together. Intermediate theme colours can be unreadable. */
+    transition: border-color var(--ease), opacity var(--ease);
   }
   summary::before, summary::after, .eg-table th i { transition: transform var(--ease); }
   /* Do not keep a dismissed top-layer element visible during the next click. */
-  dialog[open], dialog[open]::backdrop, #app-menu:popover-open { animation: reveal var(--ease); }
+  dialog[open]:not(#login), dialog[open]:not(#login)::backdrop, #app-menu:popover-open { animation: reveal var(--ease); }
   details[open]::details-content { animation: reveal var(--ease); }
 }
 @keyframes reveal { from { opacity: 0; } }
