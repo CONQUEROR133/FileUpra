@@ -39,6 +39,8 @@ export async function verifyAnalytics(page, base, navigate) {
   await navigate('analytics')
   const current = await fetching
   assert.equal(current.status(), 200)
+  assert.equal(await section.locator('h1:focus').count(), 1)
+  assert.equal(await page.title(), 'УПРА · Аналитика')
   const headers = { authorization: (await current.request().allHeaders()).authorization }
   assert.equal((await page.request.get(endpoint + 'x', { headers })).status(), 400)
   const put = async (path, data) => {
