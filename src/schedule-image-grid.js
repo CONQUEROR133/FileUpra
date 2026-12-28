@@ -1,6 +1,9 @@
 // Grid lines are darker than the paper even where a coloured shift meets them.
 // Keep the full pixel width of a line: resized screenshots often spread it over two pixels.
+/** @typedef {{start: number, end: number}} Band */
+/** @param {number[]} indices */
 function bands(indices) {
+  /** @type {Band[]} */
   const result = []
   for (const index of indices) {
     const last = result.at(-1)
@@ -10,11 +13,13 @@ function bands(indices) {
   return result
 }
 
+/** @param {number[]} numbers */
 function median(numbers) {
   const sorted = numbers.toSorted((a, b) => a - b)
   return sorted[Math.floor(sorted.length / 2)]
 }
 
+/** @param {Uint8Array} ink @param {number} width @param {number} height */
 function horizontalLines(ink, width, height) {
   const indices = []
   const minRun = Math.max(50, Math.ceil(width * 0.13))
@@ -34,6 +39,7 @@ function horizontalLines(ink, width, height) {
   return bands(indices)
 }
 
+/** @param {Uint8Array} ink @param {number} width @param {number} top @param {number} bottom */
 function verticalLines(ink, width, top, bottom) {
   const indices = []
   for (let x = 0; x < width; x++) {
@@ -44,6 +50,7 @@ function verticalLines(ink, width, top, bottom) {
   return bands(indices)
 }
 
+/** @param {Band} left @param {Band} right @param {Band} top @param {Band} bottom */
 function cell(left, right, top, bottom) {
   return {
     x: left.end + 1, y: top.end + 1,
@@ -53,6 +60,7 @@ function cell(left, right, top, bottom) {
 
 const invalidGrid = 'Не удалось определить сетку графика. Выберите ровный снимок всей таблицы с именами, днями и итогом часов.'
 
+/** @param {Pick<ImageData,'data'|'width'|'height'>} image */
 export function detectScheduleGrid({ width, height, data }) {
   const ink = new Uint8Array(width * height)
   for (let index = 0; index < ink.length; index++) {
@@ -62,7 +70,7 @@ export function detectScheduleGrid({ width, height, data }) {
   }
   const lines = horizontalLines(ink, width, height)
   if (lines.length < 2) throw new Error(invalidGrid)
-  const columns = verticalLines(ink, width, lines[0].start, lines.at(-1).end)
+  const columns = verticalLines(ink, width, lines[0].start, lines[lines.length - 1].end)
   // The leftmost border may coincide with the edge of the screenshot.
   if (columns.length && columns[0].start > width * 0.06) columns.unshift({ start: -1, end: -1 })
   const gaps = columns.slice(1).map((right, i) => right.start - columns[i].start)
@@ -87,6 +95,7 @@ export function detectScheduleGrid({ width, height, data }) {
     // The title is taller than a shift row. The total below the staff has a merged name cell.
     const gap = bottom.start - top.start
     if (gap < rowHeight * 0.72 || gap > rowHeight * 1.35) continue
+    /** @param {Band} line */
     const boundaryUnderName = line => {
       let dark = 0
       for (let x = nameLeft.end + 1; x < nameRight.start; x++) dark += ink[line.end * width + x]
