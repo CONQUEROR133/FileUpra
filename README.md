@@ -160,7 +160,7 @@ pnpm test:salary
 | `pnpm deps:report` | Прямые пакеты и цепочки до ядра Tesseract, Workbox и `glob`. [Сверка с кодом и lock-файлом](docs/dependency-audit.md) |
 | `pnpm audit --audit-level moderate` | Проверка дерева по данным реестра с порогом из CI. Нужен доступ к реестру |
 | `pnpm lint` | ESLint с нулевым допуском предупреждений и правилами React Hooks для JSX |
-| `pnpm typecheck` | TypeScript в строгом режиме проверяет три JS-модуля из [tsconfig.strict.json](tsconfig.strict.json). |
+| `pnpm typecheck` | TypeScript в строгом режиме проверяет JS-модули из [tsconfig.strict.json](tsconfig.strict.json). |
 | `pnpm test` | Vitest в однократном режиме. Модели, выплаты, версии отчётов, SQLite, снимки и удалённый доступ. Один файл можно запустить командой `pnpm exec vitest run test/forecast-v2.test.js` |
 | `pnpm test:browser` | Автономная сборка без `node_modules`, временная SQLite и виртуальный ключ Chromium. Вход, отчёт, график, OCR, офлайн-кэш и выход |
 | `pnpm test:forecast` | Собственный Vite-сервер и временная база с тестовым декабрём. Проверяет прогноз, CSV, клавиатуру, касания и обновление данных |
