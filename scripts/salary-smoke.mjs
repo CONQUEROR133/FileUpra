@@ -74,6 +74,17 @@ try {
     })
     assert.deepEqual(violations,[],label+' '+JSON.stringify(violations))
   }
+  async function setCompactNight(enabled) {
+    const transitions = await pick.evaluate((select, on) => {
+      const classes = document.documentElement.classList
+      classes.toggle('night', on)
+      classes.toggle('compact', on)
+      // Check the switch itself. Waiting for the transition would hide low-contrast frames.
+      return select.getAnimations().map(animation => animation.transitionProperty)
+        .filter(property => property === 'color' || property === 'background-color')
+    }, enabled)
+    assert.deepEqual(transitions, [], 'Text and background must switch themes together')
+  }
   async function checkLayout(width){
     await page.setViewportSize({width,height:width>=1000?1040:844})
     const layout=await box.evaluate(el=>{
@@ -206,7 +217,7 @@ try {
   assert.ok(await numeric(pay)>await numeric(current))
   await select(3)
   await top()
-  await page.evaluate(()=>document.documentElement.classList.add('night','compact'))
+  await setCompactNight(true)
   await checkLayout(1440)
   await shot('night')
   await checkLayout(390)
@@ -227,7 +238,7 @@ try {
   assert.equal(await pay.count(),0)
   await select(7)
   await top()
-  await page.evaluate(()=>document.documentElement.classList.remove('night','compact'))
+  await setCompactNight(false)
   await checkLayout(1440)
   await shot('manager',true)
   await a11y('manager')

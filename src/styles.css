@@ -162,7 +162,8 @@ dialog::backdrop { background: var(--scrim); }
 :where(button:enabled, summary, .rail-link):active { opacity: .8; }
 @media (prefers-reduced-motion: no-preference) {
   :where(button, select, summary, .rail-link, .sales-link, .shift-input) {
-    transition: color var(--ease), background-color var(--ease), border-color var(--ease), opacity var(--ease);
+    /* Switch text and surfaces together. Intermediate theme colours can be unreadable. */
+    transition: border-color var(--ease), opacity var(--ease);
   }
   summary::before, summary::after, .eg-table th i { transition: transform var(--ease); }
   /* Do not keep a dismissed top-layer element visible during the next click. */
