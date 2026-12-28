@@ -210,14 +210,21 @@ export function startWorkspace(api, signedIn) {
   })
   const links = nav.querySelectorAll('[data-page]')
   const sections = [...document.querySelectorAll('main > .workspace-section')]
+  function focusHeading(section) {
+    const heading = section.querySelector('h1')
+    heading.tabIndex = -1
+    heading.focus({ preventScroll: true })
+  }
   function selectSection() {
     if (menu.matches(':popover-open')) menu.hidePopover()
     const hash = location.hash.slice(1)
     // Existing bookmarks now open the turnover detail from the overview.
     const fromForecast = hash === 'forecast'
     if (fromForecast) history.replaceState(null, '', '#goals')
-    const selected = sections.some(section => section.id === hash) ? hash : 'goals'
+    const active = sections.find(section => section.id === hash) ?? document.querySelector('#goals')
+    const selected = active.id
     for (const section of sections) section.hidden = section.id !== selected
+    document.title = 'УПРА · ' + active.querySelector('h1').textContent
     links.forEach(link => {
       if (link.dataset.page === selected) link.setAttribute('aria-current', 'location')
       else link.removeAttribute('aria-current')
@@ -233,6 +240,10 @@ export function startWorkspace(api, signedIn) {
     if (selected === 'payroll') void refreshPayroll()
     if (selected === 'report') openReport()
     window.scrollTo(0, 0)
+    // The shell is unhidden immediately after startWorkspace returns on sign-in.
+    queueMicrotask(() => {
+      if (!active.hidden && !document.querySelector('dialog[open]')) focusHeading(active)
+    })
   }
 
   const analytics = document.querySelector('#analytics')
@@ -243,7 +254,10 @@ export function startWorkspace(api, signedIn) {
       panelMessage(status, 'Открываем аналитику…')
       try {
         const { renderAnalytics } = await import('./analytics-view.js')
+        // The lazy view replaces its placeholder heading. Respect any intervening Tab.
+        const restoreFocus = analytics.querySelector('h1') === document.activeElement
         refreshAnalytics ??= renderAnalytics(analytics, api)
+        if (restoreFocus && !analytics.hidden) focusHeading(analytics)
       } catch {
         panelMessage(status, 'Не удалось открыть аналитику. Обновите страницу.', 'error')
         return
