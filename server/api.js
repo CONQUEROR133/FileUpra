@@ -136,6 +136,7 @@ export function createApi(env, { publicDemo = false, release, browserAccess } = 
     const url = new URL(request.url, 'http://localhost')
     if (!url.pathname.startsWith('/api/')) return next()
 
+    response.setHeader('X-Content-Type-Options', 'nosniff')
     const origin = request.headers.origin
     try {
       if (Boolean(remoteAccess?.publicDemo) !== publicDemo) {

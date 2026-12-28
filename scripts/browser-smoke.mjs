@@ -132,11 +132,27 @@ try {
   const errors = []
   const beforeLogin = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.text().startsWith('CSP violation:')) errors.push(message.text())
+  })
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', event => {
+      console.error('CSP violation:', event.effectiveDirective)
+    })
+  })
   function recordRequest(req) {
     if (new URL(req.url()).pathname.startsWith('/api/')) beforeLogin.push(req.url())
   }
   page.on('request', recordRequest)
-  await page.goto(base, { waitUntil: 'networkidle' })
+  const documentResponse = await page.goto(base, { waitUntil: 'networkidle' })
+  assert.equal(documentResponse.headers()['content-security-policy'], "frame-ancestors 'self'")
+  assert.equal(documentResponse.headers()['x-frame-options'], 'SAMEORIGIN')
+  assert.equal(documentResponse.headers()['referrer-policy'], 'same-origin')
+  assert.equal(documentResponse.headers()['x-content-type-options'], 'nosniff')
+  assert.equal(await page.locator('meta[name=referrer]').getAttribute('content'), 'same-origin')
+  const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+  assert.ok(policy.split('; ').includes("script-src 'self'"))
+  assert.ok(policy.split('; ').includes("connect-src 'self'"))
   assert.equal(await page.locator('#login').isVisible(), true)
   assert.deepEqual(beforeLogin, [])
   page.off('request', recordRequest)
