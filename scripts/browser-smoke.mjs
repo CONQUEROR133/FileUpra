@@ -240,9 +240,12 @@ try {
   await page.locator('.person-link').first().click()
   await page.locator('[data-more] .numbers').waitFor()
   await page.locator('[data-person-dialog] button').click()
+  const apiRelease = page.locator('[data-api-release]')
+  assert.equal(await apiRelease.textContent(), releaseLabel(manifest))
   await menu.click()
   await page.locator('[data-settings]').click()
   await page.locator('[data-all]').waitFor()
+  assert.equal(await apiRelease.textContent(), releaseLabel(manifest))
   for (const selector of ['[data-theme]', '[data-density]']) {
     const control = page.locator(selector)
     assert.equal(await control.getAttribute('role'), 'switch')
