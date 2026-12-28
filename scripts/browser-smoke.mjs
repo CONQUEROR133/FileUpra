@@ -517,6 +517,45 @@ try {
   await lists.first().selectOption('1')
   await history.locator('.sa-quality').waitFor()
   await checkWidth()
+  // An old request can fail after a newer history selection has already loaded.
+  const historyMonth = history.locator('input[type=month]')
+  const originalMonth = await historyMonth.inputValue()
+  const delayedHistory = base + '/api/history?month=2001-01'
+  const resumeHistory = Promise.withResolvers()
+  await page.route(delayedHistory, async route => {
+    await resumeHistory.promise
+    await route.fulfill({ status: 503, json: { error: 'Ошибка предыдущего месяца' } })
+  }, { times: 1 })
+  const firstRead = page.waitForRequest(delayedHistory)
+  try {
+    await historyMonth.fill('2001-01')
+    await firstRead
+    await historyMonth.fill(originalMonth)
+    await lists.first().waitFor({ timeout: 5000 })
+  } finally {
+    resumeHistory.resolve()
+  }
+  const lateResponse = await (await firstRead).response()
+  await lateResponse.finished()
+  await page.waitForLoadState('networkidle')
+  assert.equal(await lists.first().isVisible(), true)
+  const invalidReads = []
+  const watchHistory = req => {
+    if (req.url().includes('/api/history?')) invalidReads.push(req.url())
+  }
+  page.on('request', watchHistory)
+  await historyMonth.fill('')
+  await history.getByRole('button', { name: 'Обновить историю' }).click()
+  await history.getByRole('status').filter({ hasText: /ГГГГ-ММ/ }).waitFor({ timeout: 5000 })
+  assert.equal(await historyMonth.getAttribute('aria-invalid'), 'true')
+  assert.equal(await historyMonth.getAttribute('aria-describedby'), 'history-list')
+  assert.match(await history.locator('#history-list').innerText(), /ГГГГ-ММ/)
+  page.off('request', watchHistory)
+  assert.deepEqual(invalidReads, [])
+  await historyMonth.fill(originalMonth)
+  await lists.first().waitFor({ timeout: 5000 })
+  assert.equal(await historyMonth.getAttribute('aria-invalid'), null)
+  assert.equal(await historyMonth.getAttribute('aria-describedby'), null)
   await verifyAnalytics(page, base, navigate)
   await menu.click()
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()
