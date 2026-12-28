@@ -1,6 +1,6 @@
 import { escapeHtml as esc, refreshIcon } from './view-utils.js'
 import { changeView, qualityView, receiptStatus } from './analysis-view.js'
-import { today } from './model.js'
+import { today, validMonth } from './model.js'
 
 const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽':'—'
 const stamp=v=>new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})
@@ -9,7 +9,7 @@ export function historyPanel(container,api,refresh) {
   panel.className='extra'
   panel.innerHTML=`<summary><span>История<span class="history-wide"> и сравнение отчётов</span></span></summary>
     <div class="history-head">
-      <label class="field">Месяц<input type="month" value="${today().slice(0,7)}"></label>
+      <label class="field">Месяц<input type="month" value="${today().slice(0,7)}" placeholder="ГГГГ-ММ"></label>
       <button type="button" class="icon-button" aria-label="Обновить историю" title="Обновить историю">${refreshIcon}</button>
     </div>
     <div data-list></div>`
@@ -19,11 +19,19 @@ export function historyPanel(container,api,refresh) {
   let id=0
   async function load(){
     const n=++id
+    list.setAttribute('role','status')
+    if(!validMonth(month.value)){
+      month.setAttribute('aria-invalid','true')
+      list.textContent='Выберите месяц или введите его в формате ГГГГ-ММ.'
+      return
+    }
+    month.removeAttribute('aria-invalid')
     list.textContent='Загружаем отчёты…'
     try {
-      const {list:rows}=await api('/history?month='+month.value)
+      const {list:rows}=await api('/history?month='+month.value, {signal:AbortSignal.timeout(15000)})
       if(n!==id)return
       if(!rows.length){list.textContent='За этот месяц отчётов нет.';return}
+      list.removeAttribute('role')
       const opts=rows.map((r,i)=>`<option value="${i}">${r.date.split('-').reverse().join('.')} · версия ${r.revision} · ${receiptStatus(r.quality)}</option>`).join('')
       list.innerHTML=`<div class="history-versions">
         <label class="field">Отчёт<select>${opts}</select></label>
@@ -64,7 +72,11 @@ export function historyPanel(container,api,refresh) {
       }
       a.onchange=b.onchange=draw
       draw()
-    }catch(e){list.textContent=e.message}
+    }catch(e){
+      if(n!==id)return
+      list.setAttribute('role','status')
+      list.textContent=e.message
+    }
   }
   panel.ontoggle=()=>{if(panel.open)load()}
   document.querySelector('#goals').addEventListener('click',e=>{
