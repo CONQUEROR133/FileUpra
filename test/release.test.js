@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'vitest'
 import { buildRelease, installedRelease, releaseLabel } from '../server/release.js'
 
 const revision = 'ab12'.repeat(10)
+
+test.skipIf(!existsSync('.git'))('в рабочей копии используется текущая ревизия Git, даже если передана другая', () => {
+  const expected = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const release = buildRelease(process.cwd(), { FILEUPRA_BUILD_SHA: revision })
+  assert.equal(release.sha, expected)
+  assert.equal(release.dirty, Boolean(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim()))
+})
 
 // Model an exported checkout outside Git. Only the two packed files need stand-ins.
 function fixture(t) {
@@ -18,11 +26,11 @@ function fixture(t) {
   write('dist-server/webauthn.mjs', '// packed WebAuthn')
   write('dist-server/payroll-math.js', '// packed payroll')
   const manifest = buildRelease(root, { FILEUPRA_BUILD_SHA: revision.toUpperCase() }, true)
-  const install = (value) => write('dist/release.json', JSON.stringify(value))
+  const install = value => write('dist/release.json', JSON.stringify(value))
   return { root, manifest, write, install }
 }
 
-test('исходный и автономный комплекты подтверждают одну версию, смешанный комплект отклоняется', (t) => {
+test('исходный и автономный комплекты подтверждают одну версию, смешанный комплект отклоняется', t => {
   const { root, manifest, install, write } = fixture(t)
   assert.equal(manifest.sha, revision)
   assert.notEqual(manifest.apiFingerprint, manifest.packedApiFingerprint)
@@ -37,7 +45,7 @@ test('исходный и автономный комплекты подтвер
   assert.equal(installedRelease(root), '1.2.3 (unverified)')
 })
 
-test('неполный или повреждённый манифест не останавливает запуск и не подтверждает чужую версию', (t) => {
+test('неполный или повреждённый манифест не останавливает запуск и не подтверждает чужую версию', t => {
   const { root, manifest, install, write } = fixture(t)
   assert.equal(installedRelease(root), '1.2.3')
   write('dist/release.json', '{')
@@ -48,7 +56,7 @@ test('неполный или повреждённый манифест не о�
   }
 })
 
-test('метка сборки принимает только строку SHA целиком и отмечает локальные изменения', (t) => {
+test('метка сборки принимает только строку SHA целиком и отмечает локальные изменения', t => {
   const { root, manifest, install } = fixture(t)
   for (const sha of [null, [revision], revision.slice(0, 12), 'z'.repeat(40)]) {
     install({ ...manifest, sha })
