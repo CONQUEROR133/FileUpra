@@ -4,6 +4,17 @@ import assert from 'node:assert/strict'
 export async function verifyScheduleConflict(page) {
   const firstDay = page.locator('.shift-input').first()
   await firstDay.fill('7,5')
+  await page.route('**/api/manage?*', route => route.abort('failed'), { times: 1 })
+  await page.locator('#schedule [data-month]').dispatchEvent('change')
+  const retry = page.locator('#schedule [data-retry]')
+  await retry.waitFor({ timeout: 5000 })
+  assert.equal(await firstDay.inputValue(), '7,5')
+  await retry.click()
+  await firstDay.waitFor({ timeout: 5000 })
+  assert.equal(await firstDay.inputValue(), '7,5')
+  assert.equal(await retry.isVisible(), false)
+  await page.locator('[data-schedule-tools] summary').click()
+
   const other = await page.context().newPage()
   try {
     await other.goto(page.url())

@@ -195,6 +195,7 @@ export function renderSchedule(screen, { api }) {
       <div class="schedule-footer">
         <p class="schedule-help">Укажите часы. Для выходного оставьте поле пустым или введите «О».</p>
         <button type="button" class="button button-primary" data-save${hasDraft && !conflict ? '' : ' disabled'}>Сохранить график</button>
+        ${schedule.readFailed && !conflict ? '<button type="button" class="button" data-retry>Повторить загрузку</button>' : ''}
         <button type="button" class="button" data-reload${conflict ? '' : ' hidden'}>${hasDraft ? discardLabel : 'Загрузить график с сервера'}</button>
         <p class="status" role="status" data-status></p>
       </div>
@@ -233,6 +234,7 @@ export function renderSchedule(screen, { api }) {
       if (file) void importImage(file)
     })
     editor.querySelector('[data-save]').addEventListener('click', saveSchedule)
+    editor.querySelector('[data-retry]')?.addEventListener('click', () => loadMonth(schedule.month))
     editor.querySelector('[data-reset]').addEventListener('click', () => {
       scheduleToReset = schedule
       const month = monthFormat.format(new Date(`${schedule.month}-01T00:00:00Z`))
@@ -375,6 +377,7 @@ export function renderSchedule(screen, { api }) {
       }
       state.revision = saved.revision
       state.rows = saved.rows
+      state.readFailed = false
       drafts.delete(state.month)
       if (schedule === state) renderEditor(resetting ? 'График сброшен.' : 'График сохранён.', 'success')
     } catch (error) {
@@ -405,7 +408,10 @@ export function renderSchedule(screen, { api }) {
       }
       const draft = replaceDraft ? null : drafts.get(month)
       schedule = draft
-        ? Object.assign(draft, { roster: data.roster, reportDate: data.reportDate, conflict: draft.revision !== data.schedule.revision })
+        ? Object.assign(draft, {
+            roster: data.roster, reportDate: data.reportDate, readFailed: false,
+            conflict: draft.revision !== data.schedule.revision,
+          })
         : { month, rows: data.schedule.rows, revision: data.schedule.revision, roster: data.roster, reportDate: data.reportDate }
       renderEditor()
       // Discard only after the current request has actually replaced the editor.
@@ -415,6 +421,7 @@ export function renderSchedule(screen, { api }) {
       const draft = drafts.get(month)
       if (draft) {
         schedule = draft
+        draft.readFailed = true
         renderEditor(`${error.message} Черновик остался в этой вкладке.`, 'error')
         return
       }
