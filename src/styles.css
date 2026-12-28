@@ -55,7 +55,8 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-width: 0; line-height: 1.5; padding-bottom: env(safe-area-inset-bottom); }
+/* Keep the opening panel's top margin inside the body while the workspace loads. */
+body { display: flow-root; margin: 0; min-width: 0; line-height: 1.5; padding-bottom: env(safe-area-inset-bottom); }
 h1, h2, h3, p { margin: 0; }
 h1, h2, h3, b, strong, th { font-weight: 600; }
 h1 { font-size: 2rem; line-height: 1.25; letter-spacing: -.025em; }
