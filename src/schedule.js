@@ -1,8 +1,14 @@
 import { cleanText, daysInMonth, employeeKey, parseShift, shiftHours, today, validMonth } from './model.js'
 import { reviewScheduleImage } from './schedule-image-review.js'
+import { validSchedule } from './schedule-response.js'
 import { escapeHtml, closeIcon } from './view-utils.js'
 import './schedule.css'
 
+/** @typedef {{key: string, name: string}} Employee */
+/** @typedef {Employee & {days: (string|number|null)[]}} ShiftRow */
+/** @typedef {{month: string, revision: number, rows: ShiftRow[], roster: Employee[], reportDate: string|null,
+ * conflict?: boolean, readFailed?: boolean, saving?: boolean}} Schedule */
+/** @type {Map<string, Schedule>} */
 const drafts = new Map()
 const weekdayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' })
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeZone: 'UTC' })
@@ -10,13 +16,7 @@ const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'num
 const hoursFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 })
 let selectedMonth = today().slice(0, 7)
 
-function validSchedule(value, month) {
-  const length = daysInMonth(month)
-  return Number.isSafeInteger(value?.revision) && value.revision >= 0 && Array.isArray(value.rows) &&
-    value.rows.every(row => typeof row?.name === 'string' && typeof row.key === 'string' &&
-      Array.isArray(row.days) && row.days.length === length)
-}
-
+/** @param {string} month */
 function dateColumns(month) {
   const [year, monthNumber] = month.split('-').map(Number)
   return Array.from({ length: daysInMonth(month) }, (_, index) => {
@@ -27,6 +27,7 @@ function dateColumns(month) {
   })
 }
 
+/** @param {ShiftRow['days']} days */
 function shiftTotals(days) {
   let shifts = 0
   let hours = 0
@@ -44,6 +45,7 @@ function shiftTotals(days) {
   return { shifts, hours: hoursFormat.format(hours) }
 }
 
+/** @param {ShiftRow[]} rows @param {string} month */
 function renderTable(rows, month) {
   const columns = dateColumns(month)
   const date = today()
@@ -119,7 +121,9 @@ export function renderSchedule(screen, { api }) {
   const conflictMessage = 'График изменён в другом окне. Перед сохранением загрузите версию с сервера.'
   const discardLabel = 'Отбросить черновик и загрузить график'
   let requestId = 0
-  let schedule
+  /** @type {Schedule|null} */
+  let schedule = null
+  /** @type {Schedule|undefined} */
   let scheduleToReset
 
   // Keep the focused day visible when the name column sticks or the viewport narrows.
@@ -140,6 +144,7 @@ export function renderSchedule(screen, { api }) {
     lastWidth = width
   })
 
+  /** @param {string} message */
   function setStatus(message, state = '') {
     const line = editor.querySelector('[data-status]')
     if (!line) return
@@ -148,6 +153,7 @@ export function renderSchedule(screen, { api }) {
   }
 
   function markDraft() {
+    if (!schedule) return
     drafts.set(schedule.month, schedule)
     if (schedule.conflict) {
       editor.querySelector('[data-reload]').textContent = discardLabel
@@ -159,6 +165,8 @@ export function renderSchedule(screen, { api }) {
   }
 
   function renderEditor(message = '', variant = '') {
+    if (!schedule) return
+    const month = schedule.month
     resize.disconnect()
     const scrollLeft = editor.querySelector('.table-wrap')?.scrollLeft
     const showTools = editor.querySelector('[data-schedule-tools]')?.open || !schedule.rows.length
@@ -218,6 +226,7 @@ export function renderSchedule(screen, { api }) {
         return
       }
       const key = employeeKey(name)
+      if (!schedule) return
       if (schedule.rows.some(row => row.key === key)) {
         setStatus('Этот сотрудник уже есть в графике.', 'error')
         return
@@ -234,8 +243,9 @@ export function renderSchedule(screen, { api }) {
       if (file) void importImage(file)
     })
     editor.querySelector('[data-save]').addEventListener('click', saveSchedule)
-    editor.querySelector('[data-retry]')?.addEventListener('click', () => loadMonth(schedule.month))
+    editor.querySelector('[data-retry]')?.addEventListener('click', () => loadMonth(month))
     editor.querySelector('[data-reset]').addEventListener('click', () => {
+      if (!schedule) return
       scheduleToReset = schedule
       const month = monthFormat.format(new Date(`${schedule.month}-01T00:00:00Z`))
       resetDialog.querySelector('[data-reset-description]').textContent = `Все сотрудники и смены за ${month} будут удалены из графика.`
@@ -243,11 +253,12 @@ export function renderSchedule(screen, { api }) {
       resetDialog.showModal()
     })
     editor.querySelector('[data-reload]').addEventListener('click', () => {
-      void loadMonth(schedule.month, { replaceDraft: true })
+      void loadMonth(month, { replaceDraft: true })
     })
 
     for (const button of editor.querySelectorAll('[data-remove]')) {
       button.addEventListener('click', () => {
+        if (!schedule) return
         const index = Number(button.dataset.remove)
         schedule.rows.splice(index, 1)
         markDraft()
@@ -294,14 +305,16 @@ export function renderSchedule(screen, { api }) {
     const state = scheduleToReset
     scheduleToReset = undefined
     if (resetDialog.returnValue !== 'reset') return
-    if (schedule !== state) {
+    if (!state || schedule !== state) {
       setStatus('График обновился. Проверьте его перед сбросом.', 'error')
       return
     }
     void persistSchedule(state, [], true)
   })
 
+  /** @param {Employee[]} rows */
   function addRows(rows) {
+    if (!schedule) return
     const length = daysInMonth(schedule.month)
     schedule.rows.push(...rows.map(({ key, name }) => ({ key, name, days: Array(length).fill('') })))
     markDraft()
@@ -311,7 +324,7 @@ export function renderSchedule(screen, { api }) {
 
   editor.addEventListener('input', event => {
     const input = event.target
-    if (!input.matches('.shift-input')) return
+    if (!schedule || !input.matches('.shift-input')) return
     const row = schedule.rows[Number(input.dataset.row)]
     row.days[Number(input.dataset.day)] = input.value
 
@@ -339,7 +352,7 @@ export function renderSchedule(screen, { api }) {
 
   function saveSchedule() {
     const state = schedule
-    if (state.saving) return
+    if (!state || state.saving || state.conflict) return
     const rows = []
     for (const [index, row] of state.rows.entries()) {
       const days = []
@@ -347,7 +360,8 @@ export function renderSchedule(screen, { api }) {
         try {
           days.push(parseShift(value))
         } catch (error) {
-          setStatus(`${row.name}, ${day + 1} число. ${error.message}`, 'error')
+          const reason = error instanceof Error ? error.message : 'Проверьте смену.'
+          setStatus(`${row.name}, ${day + 1} число. ${reason}`, 'error')
           const input = editor.querySelector(`.shift-input[data-row="${index}"][data-day="${day}"]`)
           input.setAttribute('aria-invalid', 'true')
           input.focus()
@@ -359,8 +373,9 @@ export function renderSchedule(screen, { api }) {
     void persistSchedule(state, rows)
   }
 
+  /** @param {Schedule} state @param {Pick<ShiftRow, 'name'|'days'>[]} rows */
   async function persistSchedule(state, rows, resetting = false) {
-    if (state.saving) return
+    if (state.saving || state.conflict) return
     state.saving = true
     const controls = [monthField, ...editor.querySelectorAll('button:not([disabled]), input:not([disabled])')]
     controls.forEach(control => { control.disabled = true })
@@ -372,7 +387,7 @@ export function renderSchedule(screen, { api }) {
       })
       pendingWrites.set(state.month, write)
       const saved = await write
-      if (!validSchedule(saved, state.month) || saved.revision !== state.revision + 1) {
+      if (!validSchedule(saved, daysInMonth(state.month)) || saved.revision !== state.revision + 1) {
         throw new Error('Сервер не подтвердил версию графика. Откройте месяц заново и проверьте данные.')
       }
       state.revision = saved.revision
@@ -381,10 +396,10 @@ export function renderSchedule(screen, { api }) {
       drafts.delete(state.month)
       if (schedule === state) renderEditor(resetting ? 'График сброшен.' : 'График сохранён.', 'success')
     } catch (error) {
-      if (error.status === 409) state.conflict = true
+      if (error instanceof Error && 'status' in error && error.status === 409) state.conflict = true
       if (schedule !== state) return
       if (state.conflict) renderEditor()
-      else setStatus(error.message, 'error')
+      else setStatus(error instanceof Error ? error.message : 'Не удалось сохранить график.', 'error')
     } finally {
       state.saving = false
       pendingWrites.delete(state.month)
@@ -392,6 +407,7 @@ export function renderSchedule(screen, { api }) {
     }
   }
 
+  /** @param {string} month */
   async function loadMonth(month, { replaceDraft = false } = {}) {
     const request = ++requestId
     schedule = null
@@ -403,7 +419,7 @@ export function renderSchedule(screen, { api }) {
       if (request !== requestId) return
       const data = await api(`/manage?month=${month}`)
       if (request !== requestId) return
-      if (!Array.isArray(data?.roster) || !validSchedule(data.schedule, month)) {
+      if (!Array.isArray(data?.roster) || !validSchedule(data.schedule, daysInMonth(month))) {
         throw new Error('Не удалось прочитать график. Повторите загрузку.')
       }
       const draft = replaceDraft ? null : drafts.get(month)
@@ -418,16 +434,17 @@ export function renderSchedule(screen, { api }) {
       if (replaceDraft) drafts.delete(month)
     } catch (error) {
       if (request !== requestId) return
+      const message = error instanceof Error ? error.message : 'Не удалось получить график.'
       const draft = drafts.get(month)
       if (draft) {
         schedule = draft
         draft.readFailed = true
-        renderEditor(`${error.message} Черновик остался в этой вкладке.`, 'error')
+        renderEditor(`${message} Черновик остался в этой вкладке.`, 'error')
         return
       }
       editor.innerHTML = `
         <div class="empty-state">
-          <p class="status" role="status" data-state="error">${escapeHtml(error.message)}</p>
+          <p class="status" role="status" data-state="error">${escapeHtml(message)}</p>
           <button type="button" class="button" data-retry>Повторить</button>
         </div>
       `
