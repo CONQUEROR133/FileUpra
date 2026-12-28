@@ -10,6 +10,7 @@ import { installedRelease, releaseLabel } from '../server/release.js'
 import { chromium } from 'playwright'
 import { verifyPasskey } from './passkey-smoke.mjs'
 import { verifyAnalytics } from './analytics-smoke.mjs'
+import { verifyScheduleConflict } from './test-schedule-conflict.mjs'
 import { verifyScheduleImage } from './test-schedule-image.mjs'
 import { checkDisclosure, checkViewport } from './interaction-checks.mjs'
 
@@ -523,7 +524,8 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('#schedule .reset-dialog').waitFor({state:'hidden'})
   assert.equal(await shifts.first().inputValue(), '8')
-  await tools.locator('summary').click()
+  await verifyScheduleConflict(page)
+  if (await tools.evaluate(el => el.open)) await tools.locator('summary').click()
   if (!await page.locator('[data-page=schedule]').isVisible()) await menu.click()
   await verifyScheduleImage(page)
   await page.evaluate(() => navigator.serviceWorker.ready)

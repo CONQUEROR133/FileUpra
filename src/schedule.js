@@ -10,6 +10,13 @@ const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'num
 const hoursFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 })
 let selectedMonth = today().slice(0, 7)
 
+function validSchedule(value, month) {
+  const length = daysInMonth(month)
+  return Number.isSafeInteger(value?.revision) && value.revision >= 0 && Array.isArray(value.rows) &&
+    value.rows.every(row => typeof row?.name === 'string' && typeof row.key === 'string' &&
+      Array.isArray(row.days) && row.days.length === length)
+}
+
 function dateColumns(month) {
   const [year, monthNumber] = month.split('-').map(Number)
   return Array.from({ length: daysInMonth(month) }, (_, index) => {
@@ -109,6 +116,8 @@ export function renderSchedule(screen, { api }) {
   const editor = screen.querySelector('[data-editor]')
   const resetDialog = screen.querySelector('dialog')
   const pendingWrites = new Map()
+  const conflictMessage = 'График изменён в другом окне. Перед сохранением загрузите версию с сервера.'
+  const discardLabel = 'Отбросить черновик и загрузить график'
   let requestId = 0
   let schedule
   let scheduleToReset
@@ -140,6 +149,11 @@ export function renderSchedule(screen, { api }) {
 
   function markDraft() {
     drafts.set(schedule.month, schedule)
+    if (schedule.conflict) {
+      editor.querySelector('[data-reload]').textContent = discardLabel
+      setStatus(conflictMessage, 'error')
+      return
+    }
     editor.querySelector('[data-save]').disabled = false
     setStatus('Есть несохранённые изменения.')
   }
@@ -151,7 +165,8 @@ export function renderSchedule(screen, { api }) {
     const keys = new Set(schedule.rows.map(row => row.key))
     const available = schedule.roster.filter(row => !keys.has(row.key))
     const reportDate = schedule.reportDate ? dateFormat.format(new Date(schedule.reportDate)) : ''
-    const hasDraft = drafts.has(schedule.month)
+    const hasDraft = drafts.get(schedule.month) === schedule
+    const conflict = schedule.conflict
     editor.innerHTML = `
       <details class="extra" data-schedule-tools ${showTools ? 'open' : ''}>
         <summary>Сотрудники и импорт<span>В графике · ${schedule.rows.length}</span></summary>
@@ -167,7 +182,7 @@ export function renderSchedule(screen, { api }) {
           </button>
           <button type="button" class="button" data-import-image>Загрузить скриншот</button>
           <input type="file" accept="image/png,image/jpeg,image/webp" data-image-file hidden>
-          <button type="button" class="button button-danger schedule-reset" data-reset${schedule.rows.length || hasDraft ? '' : ' disabled'}>Сбросить график</button>
+          <button type="button" class="button button-danger schedule-reset" data-reset${!conflict && (schedule.rows.length || hasDraft) ? '' : ' disabled'}>Сбросить график</button>
         </div>
         <p class="schedule-help">${reportDate ? `Список из отчёта за ${reportDate}. ` : ''}Скриншот можно вставить через Ctrl+V.</p>
       </details>
@@ -179,8 +194,8 @@ export function renderSchedule(screen, { api }) {
       `}
       <div class="schedule-footer">
         <p class="schedule-help">Укажите часы. Для выходного оставьте поле пустым или введите «О».</p>
-        <button type="button" class="button button-primary" data-save${hasDraft ? '' : ' disabled'}>Сохранить график</button>
-        <button type="button" class="button" data-reload hidden>Отбросить черновик и загрузить график</button>
+        <button type="button" class="button button-primary" data-save${hasDraft && !conflict ? '' : ' disabled'}>Сохранить график</button>
+        <button type="button" class="button" data-reload${conflict ? '' : ' hidden'}>${hasDraft ? discardLabel : 'Загрузить график с сервера'}</button>
         <p class="status" role="status" data-status></p>
       </div>
     `
@@ -191,7 +206,8 @@ export function renderSchedule(screen, { api }) {
       lastWidth = table.clientWidth
       resize.observe(table)
     }
-    setStatus(message || (hasDraft ? 'Есть несохранённые изменения.' : ''), variant)
+    if (conflict && variant !== 'error') setStatus(conflictMessage, 'error')
+    else setStatus(message || (hasDraft ? 'Есть несохранённые изменения.' : ''), variant)
 
     editor.querySelector('[data-add]').addEventListener('submit', event => {
       event.preventDefault()
@@ -225,8 +241,7 @@ export function renderSchedule(screen, { api }) {
       resetDialog.showModal()
     })
     editor.querySelector('[data-reload]').addEventListener('click', () => {
-      drafts.delete(schedule.month)
-      return loadMonth(schedule.month)
+      void loadMonth(schedule.month, { replaceDraft: true })
     })
 
     for (const button of editor.querySelectorAll('[data-remove]')) {
@@ -355,14 +370,18 @@ export function renderSchedule(screen, { api }) {
       })
       pendingWrites.set(state.month, write)
       const saved = await write
+      if (!validSchedule(saved, state.month) || saved.revision !== state.revision + 1) {
+        throw new Error('Сервер не подтвердил версию графика. Откройте месяц заново и проверьте данные.')
+      }
       state.revision = saved.revision
       state.rows = saved.rows
       drafts.delete(state.month)
       if (schedule === state) renderEditor(resetting ? 'График сброшен.' : 'График сохранён.', 'success')
     } catch (error) {
+      if (error.status === 409) state.conflict = true
       if (schedule !== state) return
-      setStatus(error.message, 'error')
-      if (error.status === 409) editor.querySelector('[data-reload]').hidden = false
+      if (state.conflict) renderEditor()
+      else setStatus(error.message, 'error')
     } finally {
       state.saving = false
       pendingWrites.delete(state.month)
@@ -370,7 +389,7 @@ export function renderSchedule(screen, { api }) {
     }
   }
 
-  async function loadMonth(month) {
+  async function loadMonth(month, { replaceDraft = false } = {}) {
     const request = ++requestId
     schedule = null
     resize.disconnect()
@@ -381,17 +400,24 @@ export function renderSchedule(screen, { api }) {
       if (request !== requestId) return
       const data = await api(`/manage?month=${month}`)
       if (request !== requestId) return
-      const draft = drafts.get(month)
+      if (!Array.isArray(data?.roster) || !validSchedule(data.schedule, month)) {
+        throw new Error('Не удалось прочитать график. Повторите загрузку.')
+      }
+      const draft = replaceDraft ? null : drafts.get(month)
       schedule = draft
-        ? Object.assign(draft, { roster: data.roster, reportDate: data.reportDate })
+        ? Object.assign(draft, { roster: data.roster, reportDate: data.reportDate, conflict: draft.revision !== data.schedule.revision })
         : { month, rows: data.schedule.rows, revision: data.schedule.revision, roster: data.roster, reportDate: data.reportDate }
       renderEditor()
-      if (draft && draft.revision !== data.schedule.revision) {
-        setStatus('График обновлён в другом окне. Загрузите версию с сервера перед сохранением.', 'error')
-        editor.querySelector('[data-reload]').hidden = false
-      }
+      // Discard only after the current request has actually replaced the editor.
+      if (replaceDraft) drafts.delete(month)
     } catch (error) {
       if (request !== requestId) return
+      const draft = drafts.get(month)
+      if (draft) {
+        schedule = draft
+        renderEditor(`${error.message} Черновик остался в этой вкладке.`, 'error')
+        return
+      }
       editor.innerHTML = `
         <div class="empty-state">
           <p class="status" role="status" data-state="error">${escapeHtml(error.message)}</p>
