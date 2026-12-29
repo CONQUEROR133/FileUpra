@@ -75,12 +75,15 @@ test('Дополнительные блоки принимают пустые с
   const pulse = { state: 'ready', store: { actual: { turnover: 0 } }, team: [] }
   const quality = { state: 'ready', sales: 0, average: null }
   expect(validGoalsResponse({ ...data, daily, pulse, quality })).toBe(true)
+  expect(validGoalsResponse({ ...data, quality: { ...quality, rounded: true, turnover: 20.25, reported: 20 } })).toBe(true)
   for (const partial of [
     { daily: { ...daily, team: null } },
     { balances: { employees: [{ name: 'Тест' }] } },
     { pulse: { ...pulse, team: [{ name: 'Тест' }] } },
     { quality: { mismatches: 'turnover' } },
     { quality: { mismatches: ['turnover'] } },
+    { quality: { ...quality, rounded: true, turnover: 20.25 } },
+    { previousQuality: { ...quality, daySales: '12', turnover: 32, reported: 20 } },
     { previousQuality: { ...quality, sales: 1 } },
   ]) {
     expect(validGoalsResponse({ ...data, ...partial })).toBe(false)
