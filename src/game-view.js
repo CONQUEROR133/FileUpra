@@ -1,4 +1,5 @@
 import { escapeHtml as esc, sheetHeading } from './view-utils.js'
+import { readPreference, savePreference } from './preferences.js'
 import { money, pct, date } from './overview.js'
 
 const stages=[
@@ -111,10 +112,11 @@ const rules=`<details class="gm-card gm-rules"><summary>Как устроена 
 
 export function renderGame(root,api,scenario) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  let motion=localStorage.getItem('upra-game-motion')!=='off'&&!reduced.matches
+  let motion=readPreference('game-motion')!=='off'&&!reduced.matches
   let data,chosen,id=0,scene,stop,stage,preview,toastTimer,spinning
   root.innerHTML=`<header class="row-title"><div><h1 class="section-heading" id="game-title">Большая игра</h1>
     <p data-game-date></p></div><button type="button" class="preference" role="switch" data-motion>Анимация</button></header>
+    <div class="status" role="status" data-motion-status></div>
     <p data-game-status role="status"></p><div data-game-content hidden>
       <section class="gm-team gm-card" aria-label="Команда магазина"></section>
       <div class="gm-choose row-title"><label>Продавец <select data-player></select></label>
@@ -143,7 +145,7 @@ export function renderGame(root,api,scenario) {
   }
   get('[data-motion]').onclick=()=>{
     motion=!motion
-    localStorage.setItem('upra-game-motion',motion?'on':'off')
+    get('[data-motion-status]').textContent=savePreference('game-motion',motion?'on':'off')
     applyMotion()
     if(data&&!data.empty)showStage(preview)
   }

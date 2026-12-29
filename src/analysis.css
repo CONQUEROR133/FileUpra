@@ -1,9 +1,13 @@
 .sa-brief { width: min(608px,100% - 32px); }
-.sa-brief [data-wait] { font-size: .875rem; color: var(--muted); margin-top: 8px; }
+.brief-source { display: grid; font-size: .875rem; color: var(--muted); margin-top: 8px; }
+/* The notice and normal hint share a slot so a failed refresh cannot move the copy button. */
+.brief-source p { grid-area: 1 / 1; }
+.brief-source [aria-hidden="true"] { visibility: hidden; }
+.brief-source [role="alert"] { color: var(--warning); }
 .sa-brief .row-title { gap: 8px 12px; }
 @media(max-width:600px) {
   .sa-brief { width: 100%; }
-  .sa-brief [data-wait] { font-size: .8125rem; }
+  .brief-source { font-size: .8125rem; }
 }
 .sa-brief select, .sa-brief textarea { width:100%; min-width:0; padding:8px 12px; font-size:1rem; }
 .sa-brief textarea { display:block; line-height:1.55; margin:12px 0; height:clamp(10rem,49dvh,30rem); resize:vertical; }

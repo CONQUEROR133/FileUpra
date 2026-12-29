@@ -9,9 +9,12 @@ import { createInterface } from 'node:readline'
 import { installedRelease, releaseLabel } from '../server/release.js'
 import { chromium } from 'playwright'
 import { verifyPasskey } from './passkey-smoke.mjs'
+import { verifyStorageQuota } from './test-storage-quota.mjs'
 import { verifyAnalytics } from './analytics-smoke.mjs'
+import { verifyScheduleConflict } from './test-schedule-conflict.mjs'
 import { verifyScheduleImage } from './test-schedule-image.mjs'
 import { checkDisclosure, checkViewport } from './interaction-checks.mjs'
+import { verifyOverviewRecovery } from './test-overview-recovery.mjs'
 
 const data = await mkdtemp(join(tmpdir(), 'fileupra-browser-'))
 const password = randomBytes(24).toString('base64url')
@@ -43,6 +46,7 @@ try {
   assert.ok(base, line)
   browser = await chromium.launch({ executablePath: process.env.FILEUPRA_TEST_CHROMIUM || undefined })
   await verifyPasskey(browser, root)
+  await verifyStorageQuota(browser, base, password)
   // The initial HTML must remain usable even when the entry module never runs.
   const startup = await browser.newPage({ serviceWorkers: 'block' })
   await startup.route('**/assets/index-*.js', route => route.abort(), { times: 1 })
@@ -85,6 +89,35 @@ try {
     assert.deepEqual(failures, [])
     await restricted.close()
   }
+  // Storage permissions can change after sign-in. A failed removal must not leave the dashboard visible.
+  const revoked = await browser.newPage({ serviceWorkers: 'block' })
+  const logoutErrors = []
+  revoked.on('pageerror', error => logoutErrors.push(error.name))
+  await revoked.goto(base)
+  await revoked.locator('#login input').fill(password)
+  await revoked.locator('#login .button-primary').click()
+  await revoked.locator('#goals h1').waitFor()
+  await revoked.evaluate(() => {
+    const remove = window.Storage.prototype.removeItem
+    window.Storage.prototype.removeItem = function (key) {
+      if (!key.startsWith('fileupra-session:')) return remove.call(this, key)
+      window.Storage.prototype.removeItem = remove
+      throw new window.DOMException('Denied', 'SecurityError')
+    }
+  })
+  await revoked.locator('.menu-toggle').click()
+  await revoked.locator('[data-logout]').click()
+  const clearLogin = revoked.locator('[data-startup] a:visible')
+  await clearLogin.waitFor({ timeout: 5000 })
+  assert.equal(await revoked.locator('.app-shell, dialog').count(), 0)
+  assert.equal(await clearLogin.evaluate(link => link === document.activeElement), true)
+  await clearLogin.click()
+  await revoked.locator('#login[open]').waitFor({ timeout: 5000 })
+  assert.equal(await revoked.evaluate(() =>
+    Object.keys(window.localStorage).some(key => key.startsWith('fileupra-session:'))), false)
+  assert.deepEqual(logoutErrors, [])
+  await revoked.close()
+
   // A failed dynamic import must not strand an authenticated user on a blank page.
   const interrupted = await browser.newContext({ serviceWorkers: 'block' })
   const retryPage = await interrupted.newPage()
@@ -202,6 +235,15 @@ try {
   await checkLocation('payroll')
   await page.goForward()
   await checkLocation('report')
+  // Back from settings must leave the previous section interactive.
+  await menu.click()
+  await page.locator('[data-settings]').click()
+  await page.locator('.preferences[open]').waitFor()
+  await page.goBack()
+  await checkLocation('payroll')
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+  await page.goForward()
+  await checkLocation('report')
   const reportInput = page.locator('textarea[name=report]')
   const reportPreview = page.locator('#report .preview-panel')
   assert.equal(await reportPreview.isVisible(), false)
@@ -311,6 +353,7 @@ try {
   await page.locator('[data-result] table').waitFor()
   await navigate('goals')
   await page.locator('[data-fold=pace] summary').waitFor()
+  await verifyOverviewRecovery(page)
   assert.equal(await page.locator('#goals [data-pulse], #goals [data-fold=changes]').count(),0)
   assert.equal(await page.locator('.overview-head button:visible').count(),1)
   assert.equal(await page.locator('[data-fold=month]').count(),0)
@@ -344,14 +387,41 @@ try {
   await checkWidth()
   await briefing.locator('select').selectOption('short')
   assert.match(await briefing.locator('textarea').inputValue(),/^Цели на/)
-  await briefing.locator('[data-copy-brief]').click()
-  await briefing.locator('[role=status]').getByText(/скопир/i).waitFor()
+  const copyBrief = briefing.locator('[data-copy-brief]')
+  const warning = briefing.locator('#brief-warning')
+  const briefText = await briefing.locator('textarea').inputValue()
+  const unavailable = route => route.fulfill({ status: 503, json: { error: 'Ошибка обновления' } })
+  await copyBrief.scrollIntoViewIfNeeded()
+  const copyPosition = await copyBrief.boundingBox()
+  assert.equal(await warning.isVisible(), false)
+  await page.route('**/api/goals', unavailable)
+  try {
+    await warning.waitFor({ timeout: 10000 })
+    assert.equal(await copyBrief.getAttribute('aria-describedby'), 'brief-warning')
+    assert.equal(await briefing.locator('textarea').inputValue(), briefText)
+    assert.ok(Math.abs((await copyBrief.boundingBox()).y - copyPosition.y) < 1)
+    await copyBrief.click()
+    await briefing.locator('[role=status]').getByText(/скопир/i).waitFor()
+    assert.ok(await warning.isVisible())
+  } finally {
+    await page.unroute('**/api/goals', unavailable)
+  }
   await page.keyboard.press('Escape')
   await briefing.waitFor({state:'hidden'})
+  await menu.click()
+  await page.locator('#app-menu [data-refresh]').click()
+  await page.locator('#goals [data-status]').filter({ hasText: /Показаны последние/ }).waitFor({ state: 'hidden' })
+  assert.equal(await copyBrief.getAttribute('aria-describedby'), null)
   await page.setViewportSize({width:390,height:844})
   await page.locator('.person-link').first().click()
   await page.locator('[data-more] .numbers').waitFor()
   await page.locator('[data-person-dialog] button').click()
+  await page.locator('[data-open-brief]').click()
+  await page.goBack()
+  await checkLocation('report')
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+  await page.goForward()
+  await checkLocation('goals')
   const apiRelease = page.locator('[data-api-release]')
   assert.equal(await apiRelease.textContent(), releaseLabel(manifest))
   await menu.click()
@@ -502,12 +572,41 @@ try {
   assert.equal(await shifts.first().getAttribute('aria-invalid'), 'true')
   await shifts.first().fill('8')
   assert.equal(await shifts.first().getAttribute('aria-invalid'), null)
+  const scheduleMonth = page.locator('#schedule [data-month]')
+  const selectedMonth = await scheduleMonth.inputValue()
+  await scheduleMonth.evaluate(field => { field.value = '' })
+  await scheduleMonth.dispatchEvent('change')
+  assert.equal(await scheduleMonth.inputValue(), selectedMonth)
+  assert.equal(await scheduleMonth.getAttribute('aria-describedby'), 'schedule-month-note')
+  assert.ok((await page.locator('#schedule-month-note').innerText()).includes(selectedMonth))
+  assert.equal(await shifts.first().inputValue(), '8')
+  assert.equal(await page.locator('#schedule [data-save]').isEnabled(), true)
+  await checkWidth()
+  await scheduleMonth.dispatchEvent('input')
+  assert.equal(await scheduleMonth.getAttribute('aria-describedby'), null)
+  assert.equal(await page.locator('#schedule-month-note').innerText(), '')
   await shifts.first().press('Enter')
   assert.equal(await page.locator('.shift-input:focus').getAttribute('data-row'), '1')
   await page.keyboard.press('Shift+Enter')
   assert.equal(await page.locator('.shift-input:focus').getAttribute('data-row'), '0')
   await page.locator('[data-remove="1"]').click()
   await page.setViewportSize({width:390,height:844})
+  const unexpectedWrites = []
+  function recordScheduleWrite(request) {
+    if (request.method() === 'PUT' && request.url().endsWith('/api/schedule')) unexpectedWrites.push(request.url())
+  }
+  page.on('request', recordScheduleWrite)
+  await page.locator('[data-reset]').click()
+  await page.locator('#schedule .reset-dialog[open]').waitFor()
+  await page.goBack()
+  await checkLocation('payroll')
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+  await page.goForward()
+  await checkLocation('schedule')
+  await shifts.first().waitFor()
+  assert.equal(await shifts.first().inputValue(), '8')
+  page.off('request', recordScheduleWrite)
+  assert.deepEqual(unexpectedWrites, [])
   await page.locator('[data-save]').click()
   await page.getByText('График сохранён.', { exact: true }).waitFor()
   await page.reload()
@@ -523,7 +622,8 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('#schedule .reset-dialog').waitFor({state:'hidden'})
   assert.equal(await shifts.first().inputValue(), '8')
-  await tools.locator('summary').click()
+  await verifyScheduleConflict(page)
+  if (await tools.evaluate(el => el.open)) await tools.locator('summary').click()
   if (!await page.locator('[data-page=schedule]').isVisible()) await menu.click()
   await verifyScheduleImage(page)
   await page.evaluate(() => navigator.serviceWorker.ready)

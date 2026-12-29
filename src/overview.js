@@ -1,13 +1,24 @@
 import { forecastSummary, metrics } from './forecast-summary.js'
 import { formatDay, formatShort, pct as rate, signed, reportCutoff, paceLabel } from './forecast-format.js'
+import { validDate } from './calendar.js'
 
-export const money = n => Number.isFinite(n) ? n.toLocaleString('ru-RU',{maximumFractionDigits:0}) + ' ₽' : '—'
-export const pct = n => Number.isFinite(n) ? n.toLocaleString('ru-RU',{maximumFractionDigits:2}) + '%' : '—'
+/** @typedef {import('./forecast-summary.js').Metric} Metric */
+/** @typedef {import('./forecast-summary.js').ForecastData & {date?: string}} Overview */
+/** @typedef {Partial<Record<Metric, number|null>>} Goals */
+/** @typedef {ReturnType<typeof forecastSummary>} Projection */
+/** @param {number|null|undefined} n */
+export const money = n => n != null && Number.isFinite(n) ? n.toLocaleString('ru-RU',{maximumFractionDigits:0}) + ' ₽' : '—'
+/** @param {number|null|undefined} n */
+export const pct = n => n != null && Number.isFinite(n) ? n.toLocaleString('ru-RU',{maximumFractionDigits:2}) + '%' : '—'
+/** @param {string} d @param {Intl.DateTimeFormatOptions['month']} [month] */
 export const date = (d,month='short') => new Date(d).toLocaleDateString('ru-RU',{day:'numeric',month,timeZone:'UTC'})
+/** @param {string} title @param {string|number} value */
 export const stat = (title,value) => `<div><dt>${title}</dt><dd>${value}</dd></div>`
 
 const monthName = new Intl.DateTimeFormat('ru-RU',{month:'long',timeZone:'UTC'})
+const keys = /** @type {Metric[]} */ (Object.keys(metrics))
 
+/** @param {Projection} m @param {import('./forecast-summary.js').Totals|undefined} metric */
 function monthProgress(m,metric) {
   if (!m) return `<span class="sales-unavailable">Недостаточно данных · ${money(metric?.fact)} из ${money(metric?.plan)}</span>`
   const width = Math.min(100, Math.max(0, m.done))
@@ -19,18 +30,21 @@ function monthProgress(m,metric) {
   </div>`
 }
 
+/** @param {Projection} m */
 function forecastCell(m) {
-  if (m?.rate==null) return '<span class="sales-unavailable">—</span>'
+  if (m?.rate==null || m.gap==null) return '<span class="sales-unavailable">—</span>'
   return `<span class="sales-expected${m.gap<0?' sales-behind':''}">
     <b>${rate(m.rate)}</b>
     <small>${m.gap===0?'По плану':signed(m.gap)+money(Math.abs(m.gap))}</small>
   </span>`
 }
 
-function metricRow(data,values,key,label) {
+/** @param {Overview} data @param {Goals|undefined} values @param {Metric} key */
+function metricRow(data,values,key) {
+  const label = metrics[key]
   const m = forecastSummary(data,key)
   const daily = values?.[key]
-  const target = daily < 0 ? '<span class="over">Выполнено</span>' : money(daily)
+  const target = daily != null && daily < 0 ? '<span class="over">Выполнено</span>' : money(daily)
   const trigger = m ? `<button type="button" class="sales-trigger" data-forecast="${key}" aria-haspopup="dialog"
     aria-label="${label}, открыть расчёт">${label}</button>` : label
   return `<tr${m?' class="sales-link"':''}>
@@ -42,10 +56,13 @@ function metricRow(data,values,key,label) {
   </tr>`
 }
 
+/** @param {Overview} data @param {Goals} [values] */
 export function overview(data, values) {
   const {date:shift,reportDate,summary} = data
+  if (!summary || !validDate(reportDate) || (shift != null && !validDate(shift))) return ''
   const month = monthName.format(new Date(reportDate))
   const last = reportDate.slice(0,8)+String(summary.length).padStart(2,'0')
+  if (!validDate(last)) return ''
   const complete = last===reportDate && (summary.fraction??1)===1 && (!summary.workbook || summary.workbook.day===summary.length)
   return `<table class="sales-plan" aria-label="Цели магазина и выполнение плана">
     <thead><tr>
@@ -55,6 +72,6 @@ export function overview(data, values) {
       <th scope="col">${complete?'Итог':`Прогноз<span class="sales-wide"> на ${formatShort(last)}</span>`}</th>
       <th class="sales-more" aria-hidden="true"></th>
     </tr></thead>
-    <tbody>${Object.entries(metrics).map(([key,label])=>metricRow(data,values,key,label)).join('')}</tbody>
+    <tbody>${keys.map(key=>metricRow(data,values,key)).join('')}</tbody>
   </table>`
 }

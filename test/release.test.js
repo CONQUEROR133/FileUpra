@@ -56,6 +56,14 @@ test('неполный или повреждённый манифест не о�
   }
 })
 
+test('изменение общего календаря требует новой проверки сборки', t => {
+  const { root, manifest, install, write } = fixture(t)
+  install(manifest)
+  assert.equal(installedRelease(root), '1.2.3 (ab12ab12ab12)')
+  write('src/calendar.js', '// changed after build')
+  assert.equal(installedRelease(root), '1.2.3 (unverified)')
+})
+
 test('метка сборки принимает только строку SHA целиком и отмечает локальные изменения', t => {
   const { root, manifest, install } = fixture(t)
   for (const sha of [null, [revision], revision.slice(0, 12), 'z'.repeat(40)]) {

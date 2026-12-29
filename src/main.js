@@ -24,19 +24,52 @@ function requiredElement(selector) {
 const logout = requiredControl('[data-logout]', HTMLButtonElement)
 requiredElement('[data-client-release]').textContent = __FILEUPRA_CLIENT_RELEASE__
 const apiRelease = requiredElement('[data-api-release]')
+const startup = requiredElement('[data-startup]')
 
-function clearSession() {
-  if (localStorage.getItem(tokenKey) === token) localStorage.removeItem(tokenKey)
+/** @param {string} message @param {string} label @param {() => void} retry */
+function storageError(message, label, retry) {
+  startup.dataset.storageError = ''
+  startup.hidden = false
+  requiredElement('[data-startup] p').textContent = message
+  const link = requiredElement('[data-startup] a')
+  link.textContent = label
+  link.onclick = event => {
+    event.preventDefault()
+    retry()
+  }
+  link.focus()
+}
+
+/** @param {string|null} [previous] */
+function clearSession(previous = token) {
+  if (!previous) return
   token = null
+  try {
+    // A retry must not remove a newer session created in another tab.
+    if (localStorage.getItem(tokenKey) === previous) localStorage.removeItem(tokenKey)
+  } catch {
+    // Reloading could re-open the old session if the server was offline.
+    document.body.replaceChildren(startup)
+    document.title = 'УПРА'
+    storageError('Не удалось удалить данные входа. Разрешите сайту сохранять данные в браузере и повторите выход.',
+      'Повторить выход на устройстве', () => clearSession(previous))
+    return
+  }
   location.reload()
 }
 
 window.addEventListener('storage', event => {
-  if ((event.key === tokenKey || event.key === null) && localStorage.getItem(tokenKey) !== token) location.reload()
+  if (startup.hasAttribute('data-storage-error') || (event.key !== tokenKey && event.key !== null)) return
+  try {
+    if (localStorage.getItem(tokenKey) !== token) location.reload()
+  } catch {
+    if (token) clearSession()
+  }
 })
 
-/** @param {string} path @param {{method?: string, data?: unknown, signal?: AbortSignal}} [options] */
-async function api(path, { method = 'GET', data, signal } = {}) {
+/** @param {string} path @param {{method?: string, data?: unknown, signal?: AbortSignal}} [options]
+ * @param {string|null} [sentToken] */
+async function api(path, { method = 'GET', data, signal } = {}, sentToken = token) {
   const unavailable = 'Сервер УПРА недоступен. Проверьте подключение к интернету и повторите попытку.'
   // Bound reads, including the history check before saving. Keep explicit deadlines and writes intact.
   const requestSignal = signal ?? (method === 'GET' ? AbortSignal.timeout(15000) : undefined)
@@ -44,7 +77,6 @@ async function api(path, { method = 'GET', data, signal } = {}) {
     ? 'Сервер УПРА не ответил вовремя. Повторите попытку.'
     : unavailable)
   let response
-  const sentToken = token
   const headers = {}
   if (data) headers['Content-Type'] = 'application/json'
   if (sentToken && path !== '/login') headers.Authorization = `Bearer ${sentToken}`
@@ -80,7 +112,7 @@ async function api(path, { method = 'GET', data, signal } = {}) {
     apiRelease.textContent = response.headers.get('X-FileUpra-Release') || 'версия неизвестна'
   }
   if (!response.ok) {
-    if (response.status === 401 && path !== '/login' && sentToken === token) {
+    if (response.status === 401 && path !== '/login' && path !== '/logout' && sentToken === token) {
       clearSession()
     }
     throw Object.assign(new Error(result.error || 'Не удалось получить данные.'), { status: response.status })
@@ -114,24 +146,42 @@ async function openWorkspace() {
   }
 }
 
+/** @param {string|null} value */
+async function endServerSession(value) {
+  try {
+    const result = await api('/logout', { method: 'POST', signal: AbortSignal.timeout(7000) }, value)
+    return result?.signedOut === true
+  } catch (error) {
+    return error instanceof Error && 'status' in error && error.status === 401
+  }
+}
+
 logout.addEventListener('click', async () => {
   logout.disabled = true
-  try {
-    await api('/logout', { method: 'POST', signal: AbortSignal.timeout(7000) })
-  } catch (error) {
-    if (!(error instanceof Error && 'status' in error && error.status === 401)) {
-      try {
-        sessionStorage.setItem('fileupra-logout-notice', 'Вы вышли на этом устройстве. Сервер не подтвердил отзыв сеанса.')
-      } catch { /* The optional notice must not prevent local logout. */ }
-    }
-  } finally {
-    clearSession()
+  if (!await endServerSession(token)) {
+    try {
+      sessionStorage.setItem('fileupra-logout-notice', 'Вы вышли на этом устройстве. Сервер не подтвердил отзыв сеанса.')
+    } catch { /* The optional notice must not prevent local logout. */ }
   }
+  clearSession()
 })
 /** @param {{token?: unknown}} session */
-function enter(session) {
+async function enter(session) {
   if (typeof session?.token !== 'string' || !session.token) throw new Error('Сервер не подтвердил вход. Повторите попытку.')
-  localStorage.setItem(tokenKey, session.token)
+  try {
+    localStorage.setItem(tokenKey, session.token)
+  } catch {
+    // The full session may not fit even when the small startup probe succeeded.
+    loginForm.reset()
+    loginStatus.textContent = 'Не удалось сохранить вход. Завершаем сеанс…'
+    const ended = await endServerSession(session.token)
+    if (!token) {
+      loginStatus.textContent = 'Разрешите сайту сохранять данные или освободите место в браузере и войдите снова.' +
+        (ended ? '' : ' Сервер не подтвердил завершение сеанса.')
+      password.focus()
+    }
+    return
+  }
   token = session.token
   loginForm.reset()
   loginStatus.textContent = ''
@@ -174,7 +224,7 @@ loginForm.addEventListener('submit', async event => {
   submit.disabled = true
   try {
     const session = await api('/login', { method: 'POST', data: { password: password.value }, signal: controller.signal })
-    enter(session)
+    await enter(session)
   } catch (error) {
     loginStatus.textContent = error instanceof Error ? error.message : 'Не удалось войти. Повторите попытку.'
     if (error instanceof Error && 'connection' in error && error.connection) loginStatus.before(connectionCheck)
@@ -184,7 +234,6 @@ loginForm.addEventListener('submit', async event => {
   }
 })
 function start() {
-  const startup = requiredElement('[data-startup]')
   try {
     token = localStorage.getItem(tokenKey)
     if (!token) {
@@ -194,12 +243,8 @@ function start() {
       localStorage.removeItem(probe)
     }
   } catch {
-    startup.dataset.storageError = ''
-    requiredElement('[data-startup] p').textContent = 'Для входа разрешите сайту сохранять данные в браузере или освободите место. Затем обновите страницу.'
-    requiredElement('[data-startup] a').onclick = event => {
-      event.preventDefault()
-      location.reload()
-    }
+    storageError('Для входа разрешите сайту сохранять данные в браузере или освободите место. Затем обновите страницу.',
+      'Обновить страницу', () => location.reload())
     return
   }
   security(api, clearSession, enter)
