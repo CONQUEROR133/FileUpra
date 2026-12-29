@@ -8,6 +8,14 @@ const zero = new D(0)
 const round = (value, places = 2) => value.toDecimalPlaces(places, D.ROUND_HALF_UP)
 export const money = n => finite(n) ? round(new D(n)).toNumber() : n
 export const sumMoney = (...values) => round(D.sum(...values)).toNumber()
+
+export function reportedBonusGap(row) {
+  const reported = row.actual?.bonus
+  const calculated = row.computed?.bonus
+  return row.sources?.[0] === '1С' && finite(reported) && finite(calculated)
+    ? sumMoney(reported, -calculated) : null
+}
+
 export const hourlyPay = (hours, rate) => round(new D(hours).times(rate)).toNumber()
 export const goalAt = (plan, percent) => new D(plan).times(percent).div(100).toDP(2, D.ROUND_CEIL).toNumber()
 export const salesAt = (plan, rate) => new D(plan).times(new D(rate).toSignificantDigits(15)).toDP(2, D.ROUND_CEIL).toNumber()
