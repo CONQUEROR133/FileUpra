@@ -5,6 +5,7 @@ import { metrics as columns } from './forecast-summary.js'
 import { setupForecast } from './forecast-entry.js'
 import { setupBriefing } from './briefing.js'
 import { storeAnalysis } from './analysis-view.js'
+import { validGoalsResponse } from './goals-response.js'
 
 const exact = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'})
 const share = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:4})
@@ -211,6 +212,9 @@ export function renderGoals(root,api,loggedIn) {
     try {
       const result=await api('/goals',{signal:AbortSignal.timeout(15000)})
       if(id!==requestId) return
+      if(!validGoalsResponse(result)) {
+        throw new Error('Сервер вернул неполные данные обзора. Повторите обновление.')
+      }
       forecast.setOutdated(false)
       if(JSON.stringify(data)!==JSON.stringify(result)){
         data=result

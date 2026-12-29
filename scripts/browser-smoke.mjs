@@ -12,6 +12,7 @@ import { verifyPasskey } from './passkey-smoke.mjs'
 import { verifyAnalytics } from './analytics-smoke.mjs'
 import { verifyScheduleImage } from './test-schedule-image.mjs'
 import { checkDisclosure, checkViewport } from './interaction-checks.mjs'
+import { verifyOverviewRecovery } from './test-overview-recovery.mjs'
 
 const data = await mkdtemp(join(tmpdir(), 'fileupra-browser-'))
 const password = randomBytes(24).toString('base64url')
@@ -311,6 +312,7 @@ try {
   await page.locator('[data-result] table').waitFor()
   await navigate('goals')
   await page.locator('[data-fold=pace] summary').waitFor()
+  await verifyOverviewRecovery(page)
   assert.equal(await page.locator('#goals [data-pulse], #goals [data-fold=changes]').count(),0)
   assert.equal(await page.locator('.overview-head button:visible').count(),1)
   assert.equal(await page.locator('[data-fold=month]').count(),0)
