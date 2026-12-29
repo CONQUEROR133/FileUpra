@@ -159,6 +159,43 @@ test('В закрытом месяце прогноз не подменяет ф
   }
 })
 
+test('Состав управляющих помечается без изменения строк и сумм расчёта', () => {
+  const report = { ...parseReport(data(seller)), date:'2026-11-14' }
+  const [manager, employee] = report.employees
+  const otherManager = { ...manager, key:'другой управляющий', payroll:{ ...manager.payroll, bonus:7000 } }
+  const calculate = employees => calculatePayroll({ ...report, employees }, null, report.date, config)
+  assert.equal(calculate([manager, employee]).managerCount, 1)
+  const missing = calculate([employee])
+  assert.equal(missing.managerCount, 0)
+  assert.equal(missing.rows.at(-1).key, 'manager')
+  assert.equal(missing.rows.at(-1).sources[0], 'Расчёт')
+  const multiple = calculate([otherManager, manager, employee])
+  assert.equal(multiple.managerCount, 2)
+  assert.deepEqual(multiple.rows, calculate([otherManager, employee]).rows)
+  assert.equal(multiple.rows.at(-1).actual.bonus, 7000)
+})
+
+test('Отсечка 21:00 МСК сохраняет расчёт и отдельно отмечает раннюю выгрузку', () => {
+  const report = { ...parseReport(data(seller)), date:now, updatedAt:'2026-11-30T06:00:00Z' }
+  vi.useFakeTimers({ now:new Date('2026-11-30T17:59:59Z') })
+  try {
+    const calculate = (input = report) => calculatePayroll(input, null, now, config)
+    const open = calculate()
+    assert.equal(open.rows[0].scenario.closed, false)
+    assert.equal(open.reportLoadedBeforeClose, false)
+
+    vi.setSystemTime(new Date('2026-11-30T18:00:00Z'))
+    const early = calculate()
+    const afterCutoff = calculate({ ...report, updatedAt:'2026-11-30T18:00:00Z' })
+    assert.equal(early.rows[0].scenario.closed, true)
+    assert.equal(early.reportLoadedBeforeClose, true)
+    assert.equal(afterCutoff.reportLoadedBeforeClose, false)
+    assert.equal(calculate({ ...report, updatedAt:null }).reportLoadedBeforeClose, false)
+    assert.deepEqual(early.rows, afterCutoff.rows)
+    assert.equal(early.rows[0].payment.actual, open.rows[0].payment.actual)
+  } finally { vi.useRealTimers() }
+})
+
 test('Импортированные нули сохраняются, но не используются для подгонки независимой модели',()=>{
   const [row]=run({...seller,29:0,30:0,31:0,32:0,33:0})
   assert.equal(row.actual.bonus,0)

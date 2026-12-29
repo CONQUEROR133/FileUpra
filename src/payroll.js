@@ -1,4 +1,4 @@
-import { shiftHours, isWorkShift, monthProgress, salesWindow, today } from './model.js'
+import { shiftHours, isWorkShift, monthProgress, salesWindow, today, tradingFraction } from './model.js'
 import { projectedSales } from './earnings.js'
 import { bonusAdditions, bonusParts, sellerAllocations, hourlyPay, sumMoney, wages } from './payroll-math.js'
 
@@ -77,6 +77,7 @@ export function calculatePayroll(report, schedule, date, settings) {
   if (!report?.employees.some(employee => employee.payroll)) return { rows: [], needsReport: true }
 
   const sellers = report.employees.filter(employee => !employee.manager)
+  const managers = report.employees.filter(employee => employee.manager)
   const { elapsed, length } = monthProgress(report.date ?? date)
   const shiftsByName = new Map((schedule?.rows ?? []).map(row => [row.key, row.days]))
   const now = new Date()
@@ -134,7 +135,7 @@ export function calculatePayroll(report, schedule, date, settings) {
       ? sumMoney(...report.employees.map(employee => employee.metrics[key].fact))
       : report.totals?.[key]?.fact,
   }]))
-  const manager = report.employees.find(employee => employee.manager)?.payroll
+  const manager = managers[0]?.payroll
   const inclusive = settings.manager.useStoreTotals && !!report.date
   const storeForecast = projectedRates(storeMetrics, inclusive ? elapsed + 1 : elapsed, length)
   if (settings.manager.useStoreTotals && (inclusive || elapsed > 0)) {
@@ -149,5 +150,9 @@ export function calculatePayroll(report, schedule, date, settings) {
 
   const managerPay = rows.at(-1).payment
   needsReport ||= managerPay.actual === null || (elapsed > 0 && managerPay.forecast === null)
-  return { rows, needsReport, dayOne: !inclusive && elapsed === 0, needsSchedule }
+  return {
+    rows, needsReport, dayOne: !inclusive && elapsed === 0, needsSchedule,
+    managerCount: managers.length,
+    reportLoadedBeforeClose: closed && tradingFraction(report, true) < 1,
+  }
 }

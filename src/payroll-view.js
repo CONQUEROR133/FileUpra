@@ -72,7 +72,7 @@ function plans(row) {
 
 function forecastSummary(row, result) {
   const { payment, monthPay, future, forecast } = row
-  if (row.scenario?.closed) return '<p>Месяц завершён. Будущих смен и продаж нет.</p>'
+  if (row.scenario?.closed) return '<p>Расчёт по продажам из отчёта за последний день месяца.</p>'
   if (!Number.isFinite(payment.forecast)) {
     if (!Number.isFinite(forecast.bonus) && result.dayOne && row.key === 'manager') return '<p>Прогноз для управляющего появится со второго дня месяца.</p>'
     if (!Number.isFinite(forecast.bonus) && result.needsSchedule && row.key !== 'manager' && rateKeys.every(k => row.forecast[k] == null)) {
@@ -235,12 +235,14 @@ export function renderPayroll(container, { api, dateLabel }) {
       </button>
     </header>
     <p class="status" data-payroll-status role="status"></p>
+    <div data-payroll-notices aria-live="polite"></div>
     <div data-payroll-results></div>`
 
   const source = container.querySelector('[data-payroll-source]')
   const picker = container.querySelector('[data-payroll-picker]')
   const reload = container.querySelector('[data-payroll-refresh]')
   const status = container.querySelector('[data-payroll-status]')
+  const notices = container.querySelector('[data-payroll-notices]')
   const output = container.querySelector('[data-payroll-results]')
   let requestId = 0
   let phase = 'actual'
@@ -257,6 +259,18 @@ export function renderPayroll(container, { api, dateLabel }) {
     const { rows, settings, reportDate } = result
     const stale = Date.parse(result.date)-Date.parse(reportDate)>86400000
     source.textContent = [settings.region, reportDate && (stale?'Продажи по ':'Отчёт за ')+dateLabel(reportDate, reportDay)].filter(Boolean).join(' · ')
+    const messages = []
+    if (result.managerCount === 0) {
+      messages.push('В отчёте нет строки управляющего. Для его расчёта используются данные магазина.')
+    } else if (result.managerCount > 1) {
+      messages.push('В отчёте несколько управляющих. Для расчёта взята первая строка управляющего. Проверьте состав отчёта 1С.')
+    }
+    if (rows.some(row => row.scenario?.closed)) {
+      messages.push(result.reportLoadedBeforeClose
+        ? 'Отчёт загружен до 21:00 МСК последнего дня месяца. Проверьте финальную выгрузку 1С.'
+        : 'Месяц завершён по календарю. Проверьте, что загружена финальная выгрузка 1С.')
+    }
+    notices.innerHTML = messages.length ? `<ul class="surface pay-notices">${messages.map(message => `<li>${message}</li>`).join('')}</ul>` : ''
     picker.hidden = !rows.length
     picker.querySelector('select')?.remove()
     if (!rows.length) {
@@ -341,7 +355,7 @@ export function renderPayroll(container, { api, dateLabel }) {
       summary.innerHTML = employeeSummary(row, result)
       game.querySelector('[data-scenario-person]').textContent = nameOf(row)
       const last = new Date(Date.UTC(+reportDate.slice(0,4),+reportDate.slice(5,7),0))
-      game.querySelector('[data-scenario-time]').textContent = (row.scenario?.closed ? 'Итог на ' : 'Прогноз на ')+reportDay.format(last)
+      game.querySelector('[data-scenario-time]').textContent = (row.scenario?.closed ? 'Факт на ' : 'Прогноз на ')+reportDay.format(last)
       void showPlanner()
       for (const button of output.querySelectorAll('[data-employee]')) {
         button.setAttribute('aria-current', String(Number(button.dataset.employee) === index))
