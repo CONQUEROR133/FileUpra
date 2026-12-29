@@ -239,6 +239,13 @@ export function startWorkspace(api, signedIn) {
     if (fromForecast) history.replaceState(null, '', '#goals')
     const active = sections.find(section => section.id === hash) ?? goals
     const selected = active.id
+    // Hiding a modal's parent leaves the rest of the document inert. Cancel before
+    // switching sections, keeping the login and editable image review independent.
+    if (active.hidden || fromForecast) {
+      for (const dialog of document.querySelectorAll('.workspace-section dialog[open], dialog.preferences[open]')) {
+        if (dialog instanceof HTMLDialogElement) dialog.close('cancel')
+      }
+    }
     for (const section of sections) section.hidden = section.id !== selected
     const heading = sectionHeading(active)
     document.title = 'УПРА · ' + heading.textContent
@@ -250,10 +257,6 @@ export function startWorkspace(api, signedIn) {
     if (!signedIn()) return
     if (selected === 'schedule') void refreshRoster()
     if (selected === 'goals') void refreshGoals(false, fromForecast)
-    else {
-      const forecast = goals.querySelector('[data-forecast-dialog][open]')
-      if (forecast instanceof HTMLDialogElement) forecast.close()
-    }
     if (selected === 'game') void refreshGame()
     if (selected === 'growth') void refreshGrowth()
     if (selected === 'analytics') void openAnalytics()

@@ -65,7 +65,9 @@ export function security(api,reset,enter){
         if(e.target.tagName!=='BUTTON')return
         try{
           if(e.target.hasAttribute('data-addkey')){
-            await useKey(true);dialog.close();button.click();return
+            await useKey(true)
+            if (!dialog.open || !dialog.contains(el)) return
+            dialog.close();button.click();return
           }
           const keys=e.target.hasAttribute('data-clear')
           if(confirm(e.target.textContent+'?')){await post('clear',{keys});reset()}
