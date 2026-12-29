@@ -225,6 +225,34 @@ test('Короткая 1С — без премии и с её прогнозом
   assert.equal(calculate()[0].payment.forecast,null)
 })
 
+test('Короткая 1С отличает некорректную сумму выплаты от пустой ячейки и нуля', () => {
+  const short = fields => reportRow({ 0:'Магазин', 1:'Тест', 2:'Продавец', ...fields }).slice(0, 23).join('\t')
+  for (const column of [21, 22]) {
+    assert.throws(() => parseReport(short({ [column]:'ошибка' })), new RegExp(`Строка 1, столбец ${column + 1}\\.`))
+  }
+  const { payroll } = parseReport(short({ 21:'', 22:'0 руб.' })).employees[0]
+  assert.equal(payroll.total, null)
+  assert.equal(payroll.bonus, 0)
+})
+
+test('Старые 31-колоночные выгрузки проверяют денежные поля по своему формату', () => {
+  const detailedHeader = reportRow({ 0:'Магазин', 1:'Продавец', 25:'Страховки' })
+  for (const column of [28, 29, 30]) {
+    const invalid = Object.assign([...sellers[0]], { [column]:'ошибка' })
+    assert.throws(() => parseReport(invalid.join('\t')), new RegExp(`Строка 1, столбец ${column + 1}\\.`))
+    if (column === 28) continue
+    const input = [detailedHeader, invalid].map(row => ['', ...row].join('\t')).join('\n')
+    assert.throws(() => parseReport(input), new RegExp(`Строка 2, столбец ${column + 2}\\.`))
+  }
+  const legacy = Object.assign([...sellers[0]], { 28:'', 29:0, 30:'−1,5' })
+  assert.deepEqual(parseReport(legacy.join('\t')).employees[0].payroll.hours, [null, 0, -1.5])
+  const detailed = [detailedHeader, legacy].map(row => row.join('\t')).join('\n')
+  const { payroll } = parseReport(detailed).employees[0]
+  assert.equal(payroll.total, 0)
+  assert.equal(payroll.bonus, -1.5)
+  assert.deepEqual(payroll.hours, [])
+})
+
 test('Полная 1С — приоритет фактических начислений и исходного итога',()=>{
   const report=parseReport([supervisor,sellers[0],total].map(row=>row.join('\t')).join('\n'))
   Object.assign(report.employees[1].payroll,{total:9000,bonus:1000,forecastBonus:0})

@@ -112,6 +112,34 @@ test('Ошибки в часах и доплатах не превращаютс
   assert.equal(parseReport(data({...seller,44:'-25,5'})).employees[1].payroll.awards.shipping,-25.5)
 })
 
+const fullSeller = {
+  ...seller, 29:54272.96, 30:8664.4, 31:8634.4, 32:10040, 33:.86,
+  36:42007.88, 37:1320.25, 38:2280.43,
+}
+
+for (const withHeader of [true, false]) {
+  const format = withHeader ? 'с заголовками' : 'без заголовков'
+  test(`Полная 1С ${format} отклоняет ошибочную сумму с номером строки и столбца`, () => {
+    for (const column of [29, 30, 34, 35, 36, 37, 38, 39, 44, 45, 46, 47, 48]) {
+      assert.throws(
+        () => parseReport(data({ ...fullSeller, [column]:'########' }, withHeader)),
+        new RegExp(`Строка ${withHeader ? 4 : 2}, столбец ${column + 1}\\.`),
+      )
+    }
+  })
+
+  test(`Полная 1С ${format} сохраняет пустые суммы, нули и отрицательные значения`, () => {
+    const payroll = parseReport(data({
+      ...fullSeller, 29:'', 30:'0 ₽', 34:'−12,50', 35:'', 36:'1\u202f200,50 ₽', 37:'', 38:0,
+    }, withHeader)).employees[1].payroll
+    assert.equal(payroll.total, null)
+    assert.equal(payroll.bonus, 0)
+    assert.equal(payroll.forecastBonus, -12.5)
+    assert.equal(payroll.grade, null)
+    assert.deepEqual(payroll.hours, [1200.5, null, 0])
+  })
+}
+
 test('В закрытом месяце прогноз не подменяет факт и прошлые смены не увеличивают выплату',()=>{
   const [employee,manager]=run()
   assert.equal(employee.actual.bonus,8664.4)
