@@ -98,7 +98,10 @@ export function renderGoals(root,api,loggedIn) {
       <select aria-label="Текст для команды"><option value="morning">Цели на день</option>
         <option value="short">Только цели магазина и смены</option>
         <option value="now">Итог смены на момент отчёта</option></select>
-      <p data-wait>Промежуточный итог появится после утреннего и дневного отчётов.</p>
+      <div class="brief-source">
+        <p data-wait></p>
+        <p id="brief-warning" role="alert" aria-hidden="true">Не удалось обновить отчёт. В тексте остались прежние данные.</p>
+      </div>
       <textarea readonly aria-label="Сообщение для команды" rows="12"></textarea>
       <div class="row-title"><button class="button button-primary" data-copy-brief>Скопировать текст</button>
         <span role="status"></span></div>
@@ -145,7 +148,7 @@ export function renderGoals(root,api,loggedIn) {
   const forecast=setupForecast(root,()=>data)
   const plan=()=>method.value==='hours' ? data.daily : null
 
-  const updateBriefing=setupBriefing(root,()=>data,plan)
+  const briefing=setupBriefing(root,()=>data,plan)
   function drawTeam() {
     const focused = team.contains(document.activeElement) && document.activeElement.dataset.person
     team.classList.toggle('by-hours',Boolean(plan()))
@@ -190,7 +193,7 @@ export function renderGoals(root,api,loggedIn) {
       fold.open=Boolean(expanded)
       if(focused) fold.querySelector('summary').focus({preventScroll:true})
     }
-    updateBriefing()
+    briefing.update()
     get('[data-staff]').hidden=!data.reportDate
     get('[data-balances]').hidden=!data.balances
     get('[data-balance-list]').innerHTML=data.balances?balances(data.balances):''
@@ -212,6 +215,7 @@ export function renderGoals(root,api,loggedIn) {
       const result=await api('/goals',{signal:AbortSignal.timeout(15000)})
       if(id!==requestId) return
       forecast.setOutdated(false)
+      briefing.setOutdated(false)
       if(JSON.stringify(data)!==JSON.stringify(result)){
         data=result
         draw()
@@ -229,6 +233,7 @@ export function renderGoals(root,api,loggedIn) {
     } catch(error) {
       if(id===requestId) {
         forecast.setOutdated(true)
+        briefing.setOutdated(true)
         status(esc(error.message)+(data?' Показаны последние загруженные данные.':''))
       }
     } finally {
