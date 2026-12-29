@@ -1,4 +1,7 @@
 import { fields, receiptQuality } from './sales-analysis.js'
+import { validDate } from './calendar.js'
+
+export { daysInMonth, validDate, validMonth } from './calendar.js'
 
 export const targets = [
   { key: 'turnover', label: 'Оборот', level: '100%' },
@@ -18,15 +21,6 @@ export function today() {
   return storeCalendar.format(new Date())
 }
 
-export function validMonth(month) {
-  return typeof month === 'string' && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)
-}
-
-export function daysInMonth(month) {
-  const [year, number] = month.split('-').map(Number)
-  return new Date(Date.UTC(year, number, 0)).getUTCDate()
-}
-
 export function monthProgress(date) {
   const current = new Date(`${date}T00:00:00Z`)
   const year = current.getUTCFullYear()
@@ -35,11 +29,6 @@ export function monthProgress(date) {
   const next = Date.UTC(year, month + 1, 1)
   const dayMs = 86_400_000
   return { elapsed: (current - start) / dayMs, remaining: (next - current) / dayMs, length: (next - start) / dayMs }
-}
-
-export function validDate(date) {
-  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    validMonth(date.slice(0, 7)) && +date.slice(-2) >= 1 && +date.slice(-2) <= daysInMonth(date.slice(0, 7))
 }
 
 export function cleanText(text) {

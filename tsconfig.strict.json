@@ -10,8 +10,12 @@
     "noEmit": true
   },
   "include": [
+    "src/calendar.js",
+    "src/forecast-model.js",
+    "src/forecast-summary.js",
     "src/forecast-format.js",
     "src/salary-format.js",
+    "src/overview.js",
     "src/sales-analysis.js",
     "src/schedule-image-grid.js",
     "src/schedule-image-shift.js",

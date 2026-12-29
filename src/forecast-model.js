@@ -1,14 +1,26 @@
-import { forecastSummary, isoDay, metrics } from './forecast-summary.js'
+import { forecastSummary, isoDay, metrics, planFields } from './forecast-summary.js'
+import { validDate } from './calendar.js'
 
-const isNumber = Number.isFinite
+/** @typedef {import('./forecast-summary.js').ForecastData} ForecastData */
+/** @typedef {import('./forecast-summary.js').Metric} Metric */
+/** @param {unknown} value @returns {value is number} */
+const isNumber = value => Number.isFinite(value)
+/** @param {number[]} weights */
 const total = weights => weights.reduce((sum, weight) => sum + weight, 0)
+/** @param {number} n @param {number} low @param {number} high */
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n))
 
 // Prefer reconciled receipt totals, then use the last saved report per day.
+/** @param {ForecastData} data @param {Metric} [key] */
 export function series(data, key = 'turnover') {
-  const {summary:s,reportDate,trend=[]} = data
+  const {summary:s,reportDate,trend} = data
+  if (!s || !validDate(reportDate)) return []
   const metric = data.totals?.[key] ?? (key==='turnover'?s:null)
-  const values = new Map(trend.map(t=>[t.date,key==='turnover'?t.fact:t[key]]))
+  /** @type {Map<string, number|null|undefined>} */
+  const values = new Map()
+  if (Array.isArray(trend)) for (const point of trend) {
+    if (validDate(point?.date)) values.set(point.date, key === 'turnover' ? point.fact : point[key])
+  }
   const day = s.workbook?.day ?? Number(reportDate.slice(-2))
   const month = reportDate.slice(0,7)
   values.set(isoDay(month,day),metric?.fact)
@@ -18,13 +30,15 @@ export function series(data, key = 'turnover') {
     const date = isoDay(month,i+1)
     const point = s.workbook?.trend?.[i]
     const reading = point?.[key==='turnover'?'fact':key]
-    const target = point?.[key==='turnover'?'plan':key+'Plan']
-    const cut = !s.workbook && date===reportDate && Number.isFinite(s.fraction) ? s.share : share
-    return { day:i+1,date,plan:target ?? (metric?.plan>0 ? cut*metric.plan : null),fact:reading ?? values.get(date) }
+    const target = point?.[planFields[key]]
+    const cut = !s.workbook && date===reportDate && isNumber(s.fraction) ? s.share : share
+    const plan = isNumber(metric?.plan) && metric.plan > 0 && isNumber(cut) ? cut*metric.plan : null
+    return { day:i+1,date,plan:target ?? plan,fact:reading ?? values.get(date) }
   })
 }
 
 // Round cumulative values, then subtract adjacent points so daily rubles sum exactly.
+/** @param {number} amount @param {number[]} weights */
 function distribute(amount, weights) {
   const sum = total(weights)
   let previous = 0
@@ -38,6 +52,7 @@ function distribute(amount, weights) {
   })
 }
 
+/** @param {ForecastData} data @param {Metric} key @param {number} [change] */
 export function buildForecast(data, key, change = 0) {
   const summary = forecastSummary(data,key)
   if (!summary) return null
@@ -66,14 +81,14 @@ export function buildForecast(data, key, change = 0) {
     const before = n===1 ? 0 : past[i-1].fact
     const dailyActual = isNumber(actual) && isNumber(before) ? actual-Math.round(before) : null
     const estimate = future[n-start]
+    const alreadySold = estimate?.partial ? dailyActual : 0
     calendar += targets[i]
     if (estimate?.sales != null) sale += estimate.sales
     return {
       day:n, date, actual, dailyActual,
-      maxDaily: (maxDaily[n-start]??0) + (estimate?.partial ? dailyActual??0 : 0),
+      maxDaily: (maxDaily[n-start]??0) + (alreadySold ?? 0),
       estimate: estimate?.sales != null ? sale : null,
-      dailyEstimate: estimate?.sales == null || (estimate.partial && dailyActual == null)
-        ? null : estimate.sales + (estimate.partial ? dailyActual : 0),
+      dailyEstimate: estimate?.sales == null || alreadySold == null ? null : estimate.sales + alreadySold,
       plan:calendar, dailyPlan:targets[i],
     }
   })
@@ -84,6 +99,7 @@ export function buildForecast(data, key, change = 0) {
   }
 }
 
+/** @param {NonNullable<ReturnType<typeof buildForecast>>} model */
 export function forecastCsv(model) {
   const rows = [
     ['Дата', metrics[model.key]+' к плану, ₽', 'Прогноз, ₽', 'Отклонение, ₽', 'Изменение темпа, %'],
