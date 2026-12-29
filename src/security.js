@@ -1,4 +1,6 @@
 import { escapeHtml as esc, sheetHeading } from './view-utils.js'
+import { readPreference, savePreference } from './preferences.js'
+const switches=/** @type {const} */ ([['night','theme'],['compact','density']])
 const stamp=v=>new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})
 
 export function security(api,reset,enter){
@@ -17,7 +19,7 @@ export function security(api,reset,enter){
     login.querySelector('[data-login-status]').before(btn)
     btn.onclick=async()=>{
       btn.disabled=true
-      try{enter(await useKey(false))}catch{login.querySelector('[data-login-status]').textContent='Ключ не подтверждён. Войдите по паролю.'}
+      try{await enter(await useKey(false))}catch{login.querySelector('[data-login-status]').textContent='Ключ не подтверждён. Войдите по паролю.'}
       finally{btn.disabled=false}
     }
   }
@@ -26,23 +28,29 @@ export function security(api,reset,enter){
   dialog.setAttribute('aria-labelledby','settings-title')
   document.body.append(dialog)
   const button=document.querySelector('[data-settings]')
+  if(!(button instanceof HTMLButtonElement))throw new Error('Нет кнопки настроек')
   button.onclick=async()=>{
     dialog.innerHTML=`${sheetHeading('Настройки','settings-title')}
       <button class="preference" type="button" role="switch" data-theme>Тёмная тема</button>
       <button class="preference" type="button" role="switch" data-density>Компактный вид</button>
+      <div class="status" role="status" data-preference-status></div>
       <div data-devices><p role="status">Загружаем список устройств…</p></div>`
     // The settings item disappears with the popover. Return focus to its visible trigger.
-    document.querySelector('.menu-toggle')?.focus({preventScroll:true})
+    const menu=document.querySelector('.menu-toggle')
+    if(menu instanceof HTMLElement)menu.focus({preventScroll:true})
     dialog.showModal()
     dialog.scrollTop=0
-    for(const [key,selector] of [['night','theme'],['compact','density']]){
+    const note=dialog.querySelector('[data-preference-status]')
+    for(const [key,selector] of switches){
       const control=dialog.querySelector('[data-'+selector+']')
+      if(!(control instanceof HTMLButtonElement))continue
       const classes=document.documentElement.classList
       control.setAttribute('aria-checked',String(classes.contains(key)))
       control.onclick=()=>{
         const active=String(classes.toggle(key))
         control.setAttribute('aria-checked',active)
-        localStorage.setItem('upra-'+key,active)
+        const message=savePreference(key,active)
+        if(note)note.textContent=message
       }
     }
     const el=dialog.querySelector('[data-devices]')
@@ -73,5 +81,5 @@ export function security(api,reset,enter){
       }
     }catch(e){el.textContent=e.message}
   }
-  for(const key of ['night','compact'])document.documentElement.classList.toggle(key,localStorage.getItem('upra-'+key)==='true')
+  for(const [key] of switches)document.documentElement.classList.toggle(key,readPreference(key)==='true')
 }

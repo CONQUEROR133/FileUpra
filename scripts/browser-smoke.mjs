@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline'
 import { installedRelease, releaseLabel } from '../server/release.js'
 import { chromium } from 'playwright'
 import { verifyPasskey } from './passkey-smoke.mjs'
+import { verifyStorageQuota } from './test-storage-quota.mjs'
 import { verifyAnalytics } from './analytics-smoke.mjs'
 import { verifyScheduleConflict } from './test-schedule-conflict.mjs'
 import { verifyScheduleImage } from './test-schedule-image.mjs'
@@ -44,6 +45,7 @@ try {
   assert.ok(base, line)
   browser = await chromium.launch({ executablePath: process.env.FILEUPRA_TEST_CHROMIUM || undefined })
   await verifyPasskey(browser, root)
+  await verifyStorageQuota(browser, base, password)
   // The initial HTML must remain usable even when the entry module never runs.
   const startup = await browser.newPage({ serviceWorkers: 'block' })
   await startup.route('**/assets/index-*.js', route => route.abort(), { times: 1 })
