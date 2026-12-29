@@ -53,6 +53,7 @@ export function setupBriefing(root,getData,getDaily) {
   const warning=dialog.querySelector('#brief-warning')
   const copy=dialog.querySelector('[data-copy-brief]')
   let stale=false
+  /** @param {boolean} outdated */
   function setOutdated(outdated) {
     if (outdated===stale) return
     stale=outdated
