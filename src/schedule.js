@@ -1,8 +1,14 @@
 import { cleanText, daysInMonth, employeeKey, parseShift, shiftHours, today, validMonth } from './model.js'
 import { reviewScheduleImage } from './schedule-image-review.js'
+import { validSchedule } from './schedule-response.js'
 import { escapeHtml, closeIcon } from './view-utils.js'
 import './schedule.css'
 
+/** @typedef {{key: string, name: string}} Employee */
+/** @typedef {Employee & {days: (string|number|null)[]}} ShiftRow */
+/** @typedef {{month: string, revision: number, rows: ShiftRow[], roster: Employee[], reportDate: string|null,
+ * conflict?: boolean, readFailed?: boolean, saving?: boolean}} Schedule */
+/** @type {Map<string, Schedule>} */
 const drafts = new Map()
 const weekdayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' })
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeZone: 'UTC' })
@@ -10,6 +16,7 @@ const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'num
 const hoursFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 })
 let selectedMonth = today().slice(0, 7)
 
+/** @param {string} month */
 function dateColumns(month) {
   const [year, monthNumber] = month.split('-').map(Number)
   return Array.from({ length: daysInMonth(month) }, (_, index) => {
@@ -20,6 +27,7 @@ function dateColumns(month) {
   })
 }
 
+/** @param {ShiftRow['days']} days */
 function shiftTotals(days) {
   let shifts = 0
   let hours = 0
@@ -37,6 +45,7 @@ function shiftTotals(days) {
   return { shifts, hours: hoursFormat.format(hours) }
 }
 
+/** @param {ShiftRow[]} rows @param {string} month */
 function renderTable(rows, month) {
   const columns = dateColumns(month)
   const date = today()
@@ -90,6 +99,7 @@ export function renderSchedule(screen, { api }) {
         <input type="month" value="${selectedMonth}" placeholder="ГГГГ-ММ" data-month>
       </label>
     </header>
+    <p id="schedule-month-note" class="status status-error" role="status" aria-atomic="true"></p>
     <section class="panel" aria-label="Сотрудники и смены">
       <div class="schedule-editor" data-editor></div>
     </section>
@@ -106,11 +116,16 @@ export function renderSchedule(screen, { api }) {
   `
 
   const monthField = screen.querySelector('[data-month]')
+  const monthNote = screen.querySelector('#schedule-month-note')
   const editor = screen.querySelector('[data-editor]')
   const resetDialog = screen.querySelector('dialog')
   const pendingWrites = new Map()
+  const conflictMessage = 'График изменён в другом окне. Перед сохранением загрузите версию с сервера.'
+  const discardLabel = 'Отбросить черновик и загрузить график'
   let requestId = 0
-  let schedule
+  /** @type {Schedule|null} */
+  let schedule = null
+  /** @type {Schedule|undefined} */
   let scheduleToReset
 
   // Keep the focused day visible when the name column sticks or the viewport narrows.
@@ -131,6 +146,7 @@ export function renderSchedule(screen, { api }) {
     lastWidth = width
   })
 
+  /** @param {string} message */
   function setStatus(message, state = '') {
     const line = editor.querySelector('[data-status]')
     if (!line) return
@@ -139,19 +155,28 @@ export function renderSchedule(screen, { api }) {
   }
 
   function markDraft() {
+    if (!schedule) return
     drafts.set(schedule.month, schedule)
+    if (schedule.conflict) {
+      editor.querySelector('[data-reload]').textContent = discardLabel
+      setStatus(conflictMessage, 'error')
+      return
+    }
     editor.querySelector('[data-save]').disabled = false
     setStatus('Есть несохранённые изменения.')
   }
 
   function renderEditor(message = '', variant = '') {
+    if (!schedule) return
+    const month = schedule.month
     resize.disconnect()
     const scrollLeft = editor.querySelector('.table-wrap')?.scrollLeft
     const showTools = editor.querySelector('[data-schedule-tools]')?.open || !schedule.rows.length
     const keys = new Set(schedule.rows.map(row => row.key))
     const available = schedule.roster.filter(row => !keys.has(row.key))
     const reportDate = schedule.reportDate ? dateFormat.format(new Date(schedule.reportDate)) : ''
-    const hasDraft = drafts.has(schedule.month)
+    const hasDraft = drafts.get(schedule.month) === schedule
+    const conflict = schedule.conflict
     editor.innerHTML = `
       <details class="extra" data-schedule-tools ${showTools ? 'open' : ''}>
         <summary>Сотрудники и импорт<span>В графике · ${schedule.rows.length}</span></summary>
@@ -167,7 +192,7 @@ export function renderSchedule(screen, { api }) {
           </button>
           <button type="button" class="button" data-import-image>Загрузить скриншот</button>
           <input type="file" accept="image/png,image/jpeg,image/webp" data-image-file hidden>
-          <button type="button" class="button button-danger schedule-reset" data-reset${schedule.rows.length || hasDraft ? '' : ' disabled'}>Сбросить график</button>
+          <button type="button" class="button button-danger schedule-reset" data-reset${!conflict && (schedule.rows.length || hasDraft) ? '' : ' disabled'}>Сбросить график</button>
         </div>
         <p class="schedule-help">${reportDate ? `Список из отчёта за ${reportDate}. ` : ''}Скриншот можно вставить через Ctrl+V.</p>
       </details>
@@ -179,8 +204,9 @@ export function renderSchedule(screen, { api }) {
       `}
       <div class="schedule-footer">
         <p class="schedule-help">Укажите часы. Для выходного оставьте поле пустым или введите «О».</p>
-        <button type="button" class="button button-primary" data-save${hasDraft ? '' : ' disabled'}>Сохранить график</button>
-        <button type="button" class="button" data-reload hidden>Отбросить черновик и загрузить график</button>
+        <button type="button" class="button button-primary" data-save${hasDraft && !conflict ? '' : ' disabled'}>Сохранить график</button>
+        ${schedule.readFailed && !conflict ? '<button type="button" class="button" data-retry>Повторить загрузку</button>' : ''}
+        <button type="button" class="button" data-reload${conflict ? '' : ' hidden'}>${hasDraft ? discardLabel : 'Загрузить график с сервера'}</button>
         <p class="status" role="status" data-status></p>
       </div>
     `
@@ -191,7 +217,8 @@ export function renderSchedule(screen, { api }) {
       lastWidth = table.clientWidth
       resize.observe(table)
     }
-    setStatus(message || (hasDraft ? 'Есть несохранённые изменения.' : ''), variant)
+    if (conflict && variant !== 'error') setStatus(conflictMessage, 'error')
+    else setStatus(message || (hasDraft ? 'Есть несохранённые изменения.' : ''), variant)
 
     editor.querySelector('[data-add]').addEventListener('submit', event => {
       event.preventDefault()
@@ -201,6 +228,7 @@ export function renderSchedule(screen, { api }) {
         return
       }
       const key = employeeKey(name)
+      if (!schedule) return
       if (schedule.rows.some(row => row.key === key)) {
         setStatus('Этот сотрудник уже есть в графике.', 'error')
         return
@@ -217,7 +245,9 @@ export function renderSchedule(screen, { api }) {
       if (file) void importImage(file)
     })
     editor.querySelector('[data-save]').addEventListener('click', saveSchedule)
+    editor.querySelector('[data-retry]')?.addEventListener('click', () => loadMonth(month))
     editor.querySelector('[data-reset]').addEventListener('click', () => {
+      if (!schedule) return
       scheduleToReset = schedule
       const month = monthFormat.format(new Date(`${schedule.month}-01T00:00:00Z`))
       resetDialog.querySelector('[data-reset-description]').textContent = `Все сотрудники и смены за ${month} будут удалены из графика.`
@@ -225,12 +255,12 @@ export function renderSchedule(screen, { api }) {
       resetDialog.showModal()
     })
     editor.querySelector('[data-reload]').addEventListener('click', () => {
-      drafts.delete(schedule.month)
-      return loadMonth(schedule.month)
+      void loadMonth(month, { replaceDraft: true })
     })
 
     for (const button of editor.querySelectorAll('[data-remove]')) {
       button.addEventListener('click', () => {
+        if (!schedule) return
         const index = Number(button.dataset.remove)
         schedule.rows.splice(index, 1)
         markDraft()
@@ -277,14 +307,16 @@ export function renderSchedule(screen, { api }) {
     const state = scheduleToReset
     scheduleToReset = undefined
     if (resetDialog.returnValue !== 'reset') return
-    if (schedule !== state) {
+    if (!state || schedule !== state) {
       setStatus('График обновился. Проверьте его перед сбросом.', 'error')
       return
     }
     void persistSchedule(state, [], true)
   })
 
+  /** @param {Employee[]} rows */
   function addRows(rows) {
+    if (!schedule) return
     const length = daysInMonth(schedule.month)
     schedule.rows.push(...rows.map(({ key, name }) => ({ key, name, days: Array(length).fill('') })))
     markDraft()
@@ -294,7 +326,7 @@ export function renderSchedule(screen, { api }) {
 
   editor.addEventListener('input', event => {
     const input = event.target
-    if (!input.matches('.shift-input')) return
+    if (!schedule || !input.matches('.shift-input')) return
     const row = schedule.rows[Number(input.dataset.row)]
     row.days[Number(input.dataset.day)] = input.value
 
@@ -322,7 +354,7 @@ export function renderSchedule(screen, { api }) {
 
   function saveSchedule() {
     const state = schedule
-    if (state.saving) return
+    if (!state || state.saving || state.conflict) return
     const rows = []
     for (const [index, row] of state.rows.entries()) {
       const days = []
@@ -330,7 +362,8 @@ export function renderSchedule(screen, { api }) {
         try {
           days.push(parseShift(value))
         } catch (error) {
-          setStatus(`${row.name}, ${day + 1} число. ${error.message}`, 'error')
+          const reason = error instanceof Error ? error.message : 'Проверьте смену.'
+          setStatus(`${row.name}, ${day + 1} число. ${reason}`, 'error')
           const input = editor.querySelector(`.shift-input[data-row="${index}"][data-day="${day}"]`)
           input.setAttribute('aria-invalid', 'true')
           input.focus()
@@ -342,8 +375,9 @@ export function renderSchedule(screen, { api }) {
     void persistSchedule(state, rows)
   }
 
+  /** @param {Schedule} state @param {Pick<ShiftRow, 'name'|'days'>[]} rows */
   async function persistSchedule(state, rows, resetting = false) {
-    if (state.saving) return
+    if (state.saving || state.conflict) return
     state.saving = true
     const controls = [monthField, ...editor.querySelectorAll('button:not([disabled]), input:not([disabled])')]
     controls.forEach(control => { control.disabled = true })
@@ -355,14 +389,19 @@ export function renderSchedule(screen, { api }) {
       })
       pendingWrites.set(state.month, write)
       const saved = await write
+      if (!validSchedule(saved, daysInMonth(state.month)) || saved.revision !== state.revision + 1) {
+        throw new Error('Сервер не подтвердил версию графика. Откройте месяц заново и проверьте данные.')
+      }
       state.revision = saved.revision
       state.rows = saved.rows
+      state.readFailed = false
       drafts.delete(state.month)
       if (schedule === state) renderEditor(resetting ? 'График сброшен.' : 'График сохранён.', 'success')
     } catch (error) {
+      if (error instanceof Error && 'status' in error && error.status === 409) state.conflict = true
       if (schedule !== state) return
-      setStatus(error.message, 'error')
-      if (error.status === 409) editor.querySelector('[data-reload]').hidden = false
+      if (state.conflict) renderEditor()
+      else setStatus(error instanceof Error ? error.message : 'Не удалось сохранить график.', 'error')
     } finally {
       state.saving = false
       pendingWrites.delete(state.month)
@@ -370,7 +409,8 @@ export function renderSchedule(screen, { api }) {
     }
   }
 
-  async function loadMonth(month) {
+  /** @param {string} month */
+  async function loadMonth(month, { replaceDraft = false } = {}) {
     const request = ++requestId
     schedule = null
     resize.disconnect()
@@ -381,20 +421,32 @@ export function renderSchedule(screen, { api }) {
       if (request !== requestId) return
       const data = await api(`/manage?month=${month}`)
       if (request !== requestId) return
-      const draft = drafts.get(month)
+      if (!Array.isArray(data?.roster) || !validSchedule(data.schedule, daysInMonth(month))) {
+        throw new Error('Не удалось прочитать график. Повторите загрузку.')
+      }
+      const draft = replaceDraft ? null : drafts.get(month)
       schedule = draft
-        ? Object.assign(draft, { roster: data.roster, reportDate: data.reportDate })
+        ? Object.assign(draft, {
+            roster: data.roster, reportDate: data.reportDate, readFailed: false,
+            conflict: draft.revision !== data.schedule.revision,
+          })
         : { month, rows: data.schedule.rows, revision: data.schedule.revision, roster: data.roster, reportDate: data.reportDate }
       renderEditor()
-      if (draft && draft.revision !== data.schedule.revision) {
-        setStatus('График обновлён в другом окне. Загрузите версию с сервера перед сохранением.', 'error')
-        editor.querySelector('[data-reload]').hidden = false
-      }
+      // Discard only after the current request has actually replaced the editor.
+      if (replaceDraft) drafts.delete(month)
     } catch (error) {
       if (request !== requestId) return
+      const message = error instanceof Error ? error.message : 'Не удалось получить график.'
+      const draft = drafts.get(month)
+      if (draft) {
+        schedule = draft
+        draft.readFailed = true
+        renderEditor(`${message} Черновик остался в этой вкладке.`, 'error')
+        return
+      }
       editor.innerHTML = `
         <div class="empty-state">
-          <p class="status" role="status" data-state="error">${escapeHtml(error.message)}</p>
+          <p class="status" role="status" data-state="error">${escapeHtml(message)}</p>
           <button type="button" class="button" data-retry>Повторить</button>
         </div>
       `
@@ -402,11 +454,21 @@ export function renderSchedule(screen, { api }) {
     }
   }
 
+  function clearMonthNote() {
+    monthField.removeAttribute('aria-describedby')
+    monthNote.textContent = ''
+  }
+
+  monthField.addEventListener('input', clearMonthNote)
   monthField.addEventListener('change', () => {
     if (!validMonth(monthField.value)) {
       monthField.value = selectedMonth
+      const help = monthField.type === 'text' ? 'Введите месяц в формате ГГГГ-ММ.' : 'Выберите месяц и год.'
+      monthNote.textContent = `${help} Выбран прежний месяц — ${selectedMonth}.`
+      monthField.setAttribute('aria-describedby', monthNote.id)
       return
     }
+    clearMonthNote()
     selectedMonth = monthField.value
     void loadMonth(selectedMonth)
   })

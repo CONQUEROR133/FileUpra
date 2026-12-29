@@ -49,13 +49,29 @@ export function setupBriefing(root,getData,getDaily) {
   const field=dialog.querySelector('textarea')
   const format=dialog.querySelector('select')
   const status=dialog.querySelector('[role=status]')
-  function update(reset=false) {
+  const source=dialog.querySelector('[data-wait]')
+  const warning=dialog.querySelector('#brief-warning')
+  const copy=dialog.querySelector('[data-copy-brief]')
+  let stale=false
+  /** @param {boolean} outdated */
+  function setOutdated(outdated) {
+    if (outdated===stale) return
+    stale=outdated
+    source.setAttribute('aria-hidden',String(outdated))
+    warning.setAttribute('aria-hidden',String(!outdated))
+    for (const control of [field,copy]) {
+      if (outdated) control.setAttribute('aria-describedby',warning.id)
+      else control.removeAttribute('aria-describedby')
+    }
+  }
+  function updateText(reset=false) {
     const data=getData()
     if (!data?.store) { dialog.close();return }
     const ready=data.pulse?.state==='ready'
     format.querySelector('[value=now]').hidden=!ready
     if (reset || (!ready && format.value==='now')) format.value='morning'
-    dialog.querySelector('[data-wait]').hidden=ready
+    source.textContent=ready && data.pulse.asOf ? `Доступен итог смены на ${data.pulse.asOf} МСК.`
+      : 'Промежуточный итог появится после утреннего и дневного отчётов.'
     const text=format.value==='short' ? message(data,getDaily()) : briefing(data,getDaily(),format.value==='now')
     if (reset || text!==field.value) {
       field.value=text
@@ -64,11 +80,11 @@ export function setupBriefing(root,getData,getDaily) {
     }
   }
   root.querySelector('[data-open-brief]').onclick=()=>{
-    update(true)
+    updateText(true)
     dialog.showModal()
   }
-  format.onchange=()=>{update();status.textContent=''}
-  dialog.querySelector('[data-copy-brief]').onclick=async()=>{
+  format.onchange=()=>{updateText();status.textContent=''}
+  copy.onclick=async()=>{
     const text=field.value
     try {
       await navigator.clipboard.writeText(text)
@@ -79,5 +95,5 @@ export function setupBriefing(root,getData,getDaily) {
       status.textContent='Скопируйте выделенный текст вручную.'
     }
   }
-  return ()=>{if(dialog.open)update()}
+  return {setOutdated, update(){if(dialog.open)updateText()}}
 }
