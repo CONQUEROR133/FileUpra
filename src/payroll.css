@@ -21,6 +21,8 @@
 }
 @keyframes pay-reload { to { transform: rotate(360deg); } }
 [data-payroll-status]:not(:empty) { margin-bottom: var(--gap); }
+.pay-notices { padding-inline-start: calc(var(--pad) + 1em); font-size: .875rem; }
+.pay-notices li + li { margin-top: 6px; }
 .pay-empty { padding-block: 48px; text-align: center; }
 .pay-empty p { color: var(--muted); margin: 8px 0 20px; }
 .pay-empty a { display: inline-flex; align-items: center; text-decoration: none; }

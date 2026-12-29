@@ -294,7 +294,24 @@ try {
   assert.equal(await numeric(pay),40000)
   assert.equal(await box.locator('.eg-average,.eg-calendar,.eg-share,[data-mode=pace]').count(),0)
   assert.match(await box.innerText(),/смен больше нет/)
-  assert.deepEqual(reads,Array(4).fill('/api/payroll'))
+  const notices=page.locator('[data-payroll-notices]')
+  assert.equal(await notices.innerText(),'')
+  fixture.managerCount=2
+  fixture.reportLoadedBeforeClose=true
+  Object.assign(fixture.rows[0].scenario,{closed:true})
+  await refresh()
+  assert.match(await notices.innerText(),/несколько управляющих/)
+  assert.match(await notices.innerText(),/до 21:00 МСК/)
+  assert.match(await box.innerText(),/Факт из отчёта 1С/)
+  assert.equal(await numeric(current),40000)
+  await checkLayout(320)
+  fixture.managerCount=0
+  fixture.reportLoadedBeforeClose=false
+  await refresh()
+  assert.match(await notices.innerText(),/нет строки управляющего/)
+  assert.match(await notices.innerText(),/Проверьте, что загружена финальная выгрузка/)
+  assert.doesNotMatch(await notices.innerText(),/до 21:00 МСК/)
+  assert.deepEqual(reads,Array(6).fill('/api/payroll'))
   assert.deepEqual(writes,[])
   assert.deepEqual(errors,[])
   console.log('Расчёт зарплаты, 8 профилей, 27 размеров, ползунки, смены, тёмная тема. Запросов на запись нет.')
