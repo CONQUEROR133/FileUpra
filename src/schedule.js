@@ -90,6 +90,7 @@ export function renderSchedule(screen, { api }) {
         <input type="month" value="${selectedMonth}" placeholder="ГГГГ-ММ" data-month>
       </label>
     </header>
+    <p id="schedule-month-note" class="status status-error" role="status" aria-atomic="true"></p>
     <section class="panel" aria-label="Сотрудники и смены">
       <div class="schedule-editor" data-editor></div>
     </section>
@@ -106,6 +107,7 @@ export function renderSchedule(screen, { api }) {
   `
 
   const monthField = screen.querySelector('[data-month]')
+  const monthNote = screen.querySelector('#schedule-month-note')
   const editor = screen.querySelector('[data-editor]')
   const resetDialog = screen.querySelector('dialog')
   const pendingWrites = new Map()
@@ -402,11 +404,21 @@ export function renderSchedule(screen, { api }) {
     }
   }
 
+  function clearMonthNote() {
+    monthField.removeAttribute('aria-describedby')
+    monthNote.textContent = ''
+  }
+
+  monthField.addEventListener('input', clearMonthNote)
   monthField.addEventListener('change', () => {
     if (!validMonth(monthField.value)) {
       monthField.value = selectedMonth
+      const help = monthField.type === 'text' ? 'Введите месяц в формате ГГГГ-ММ.' : 'Выберите месяц и год.'
+      monthNote.textContent = `${help} Выбран прежний месяц — ${selectedMonth}.`
+      monthField.setAttribute('aria-describedby', monthNote.id)
       return
     }
+    clearMonthNote()
     selectedMonth = monthField.value
     void loadMonth(selectedMonth)
   })

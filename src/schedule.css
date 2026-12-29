@@ -1,4 +1,5 @@
 #schedule .screen-head { gap: 8px; }
+#schedule-month-note:not(:empty) { margin-bottom: 12px; }
 .month-picker input { padding: 8px 12px; }
 #schedule [data-schedule-tools] { padding-inline: var(--pad); border: 0; border-radius: 0; }
 [data-schedule-tools] summary { min-height: 56px; color: var(--ink); }
