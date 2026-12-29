@@ -4,7 +4,7 @@ import { daysInMonth } from './model.js'
 import { estimate, keys, targetSales } from './earnings.js'
 import { analysePotential, changeTarget, plannerModel, scenarioPresets, shiftTargets } from './salary-scenarios.js'
 import { formatDay } from './forecast-format.js'
-import { sumMoney } from './payroll-math.js'
+import { reportedBonusGap, sumMoney } from './payroll-math.js'
 import { byMetric, delta, exact as rub, labels, number, objectNames, perDay, periods, rate, read, tone } from './salary-format.js'
 import { SalesControls } from './salary-controls.jsx'
 import { PlannerDetails, AmountField } from './salary-details.jsx'
@@ -120,8 +120,7 @@ function ScenarioInfo({row,model,analysis,bonusOnly,custom,report}) {
   const pay = bonusOnly ? row.forecast.bonus : official
   const showReport = imported && Number.isFinite(pay) && !custom &&
     pay !== payValue(analysis.current,bonusOnly)
-  const gap = row.sources?.[0]==='1С' && Number.isFinite(row.computed?.bonus)
-    ? sumMoney(row.actual.bonus,-row.computed.bonus) : 0
+  const gap = reportedBonusGap(row)
   return <div className="eg-sources">
     <span>{bonusOnly ? 'Пока показана только премия. Укажите оплату за месяц ниже.'
       : custom ? 'Часы и доплаты заданы вручную для обоих вариантов.'
@@ -129,7 +128,7 @@ function ScenarioInfo({row,model,analysis,bonusOnly,custom,report}) {
       : 'Часы и доплаты — '+rub(model.base)+(model.futureHours>0 ? ', включая ещё '+number(model.futureHours)+' ч по графику.'
         : model.futureHours===0 ? ', все часы учтены.' : ', без будущих смен.')}</span>
     {Boolean(model.additions?.total) && <span>В премию включено ещё <b>{rub(model.additions.total)}</b> по отчёту.</span>}
-    {gap!==0 && <span data-bonus-gap="">По факту продаж премия в 1С <b>{rub(row.actual.bonus)}</b>, по формуле <b>{rub(row.computed.bonus)}</b>. Разница 1С с расчётом {delta(gap)}.</span>}
+    {Boolean(gap) && <span data-bonus-gap="">По факту продаж премия в 1С <b>{rub(row.actual.bonus)}</b>, по формуле <b>{rub(row.computed.bonus)}</b>. Разница 1С с расчётом {delta(gap)}.</span>}
     {model.regional && !model.additions?.complete && <span data-missing-additions="">Выгрузка неполная. Для учёта всех доплат <a href="#report">загрузите отчёт 1С</a> с двумя строками заголовков до столбца AY.</span>}
     {model.additions?.mismatch && <span>Доплаты по видам расходятся с итогом 1С. В расчёте использована сумма расшифровки AW–AY.</span>}
     {showReport && <span data-official-forecast="">{bonusOnly?'Прогноз премии 1С':'С премией из 1С'} — <b>{rub(pay)}</b>.</span>}

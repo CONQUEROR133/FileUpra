@@ -51,6 +51,21 @@ test('При неполной сверке остаётся Итого, нали
   expect(receiptStatus(reconcileReport({...source(),totals:null}).quality)).toBe('с чеками · нет итога')
 })
 
+test('Возврат с датой прошлого месяца не переносится в календарь текущего месяца', () => {
+  const raw = source()
+  const employee = raw.employees[0]
+  const first = employee.receipts[0]
+  employee.receipts[1].label = 'Чек ККМ Возврат от 30.11.2026'
+  employee.receipts[1].facts.turnover = employee.receipts[1].facts.base = -5
+  employee.metrics.turnover.fact = raw.totals.turnover.fact = first.facts.turnover-5
+  employee.metrics.base.fact = raw.totals.base.fact = first.facts.base-5
+  const stored = structuredClone(raw)
+  const reconciled = reconcileReport(raw)
+  expect(reconciled.totals.turnover.fact).toBe(995)
+  expect(reconciled.salesDays).toBeUndefined()
+  expect(raw).toEqual(stored)
+})
+
 function roundedExport(withDay = true) {
   const row = cells => Object.assign(Array(31).fill(''), cells).join('\t')
   const before = {6:'1000,45', 10:'799,74', 14:'100,60', 18:'100,11', 22:'90,11', 26:'10'}

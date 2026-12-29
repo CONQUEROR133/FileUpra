@@ -5,7 +5,7 @@ import { test, vi } from 'vitest'
 import { readPayrollSettings } from '../server/database.js'
 import { parseReport, reconcileReport } from '../src/model.js'
 import { calculatePayroll } from '../src/payroll.js'
-import { bonusParts, bonusAdditions, sellerAllocations, wages, goalAt } from '../src/payroll-math.js'
+import { bonusParts, bonusAdditions, sellerAllocations, wages, goalAt, reportedBonusGap } from '../src/payroll-math.js'
 import { estimate, targetSales } from '../src/earnings.js'
 import { analysePotential, plannerModel, changeTarget } from '../src/salary-scenarios.js'
 
@@ -44,6 +44,23 @@ test('Округление AI до копейки и AJ до сотых, без 
   assert.equal(bonusParts(regional,rates,{...fact,accessories:-1000,services:5000}).multiplier,-.1)
 })
 
+test('Контроль действующих ставок и пределов при базе 10 000 ₽', () => {
+  const calc = (model, turnover) => bonusParts(model, rates, { ...plan, turnover }).bonus
+  assert.equal(calc(regional,80000),5040)
+  assert.equal(calc({ ...regional, regional:false },80000),5000)
+  assert.equal(calc(regional,501000),calc(regional,500000))
+  const manager = { ...regional, bands:config.manager.bands }
+  assert.equal(calc(manager,501000)-calc(manager,500000),100)
+})
+
+test('Контроль действующей модели для возвратов и печатного процента при нулевом плане', () => {
+  assert.equal(bonusParts(regional, rates, { ...plan, accessories:-1000, services:5000 }).bonus, -1004)
+  assert.equal(bonusParts(regional, rates, { ...plan, accessories:-1000, services:-500 }).bonus, 100.4)
+  const zeroPlan = { ...regional, plan:{ ...plan, accessories:0 } }
+  assert.equal(bonusParts(zeroPlan, { ...rates, accessories:1 }, plan).bonus, 10040)
+  assert.equal(bonusParts(zeroPlan, { ...rates, accessories:null }, plan).bonus, null)
+})
+
 test('Доплаты сохраняются при нуле KPI, пропущенный оборот не выдаётся за ноль',()=>{
   const model={...regional,additions:{shipping:1.05,other:2}}
   assert.equal(bonusParts(model,{turnover:0}).bonus,3.1)
@@ -73,6 +90,8 @@ test('Расчёт часов по ставке. Праздничные часы
     assert.equal(wages({hourly:100,worked,time:{norm:159}},false,'2026-11')[1],extra)
   }
   assert.deepEqual(wages({hourly:50000,worked:140,time:{norm:128}},true,'2026-11'),[40251.6,0,0])
+  assert.deepEqual(wages({hourly:59000,time:{norm:88}},true,'2026-10'),[29500,0,0])
+  assert.deepEqual(wages({hourly:59000,time:{norm:88}},true,'2026-12'),[null,0,0])
   assert.equal(wages({hourly:50000,time:{norm:128}},true,'2027-01')[0],null)
 })
 
@@ -173,6 +192,24 @@ test('Состав управляющих помечается без измен
   assert.equal(multiple.managerCount, 2)
   assert.deepEqual(multiple.rows, calculate([otherManager, employee]).rows)
   assert.equal(multiple.rows.at(-1).actual.bonus, 7000)
+})
+
+test('Октябрьская сверка показывает разницу AJ без подмены AG и AF из 1С', () => {
+  const text = [header, sub, line({ ...boss, 29:56900, 30:6900, 33:.59 }), line(seller),
+    line({ 0:'Итого', ...sales, 14:10000, 18:3700 })].join('\n')
+  const date = '2026-10-31'
+  const report = { ...parseReport(text), date }
+  const manager = calculatePayroll(report, null, date, config).rows.at(-1)
+  assert.equal(manager.computed.multiplier,.74)
+  assert.equal(manager.computed.bonus,8400)
+  assert.equal(manager.actual.bonus,6900)
+  assert.equal(manager.payment.actual,56900)
+  assert.equal(reportedBonusGap(manager),-1500)
+
+  assert.equal(reportedBonusGap({ ...manager, actual:{ bonus:8400 } }),0)
+  assert.equal(reportedBonusGap({ ...manager, actual:{ bonus:0 } }),-8400)
+  assert.equal(reportedBonusGap({ ...manager, computed:{ bonus:null } }),null)
+  assert.equal(reportedBonusGap({ ...manager, sources:['Расчёт'] }),null)
 })
 
 test('Отсечка 21:00 МСК сохраняет расчёт и отдельно отмечает раннюю выгрузку', () => {

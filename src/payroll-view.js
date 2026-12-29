@@ -1,4 +1,6 @@
 import { calculator } from './insights.js'
+import { reportedBonusGap } from './payroll-math.js'
+import { delta } from './salary-format.js'
 import { escapeHtml, refreshIcon } from './view-utils.js'
 import './payroll.css'
 
@@ -141,6 +143,7 @@ function explanation(row, result) {
 function employeeSummary(row, result) {
   const { payment, actual } = row
   const booked = Number.isFinite(payment.actual)
+  const gap = reportedBonusGap(row)
   const source = row.sources?.[2] === '1С' ? 'Выплата по отчёту' : 'Расчётная выплата'
   const parts = [
     Number.isFinite(payment.total) && entry(payment.derived ? 'Без премии' : 'Часы и доплаты', rub(payment.total)),
@@ -153,6 +156,7 @@ function employeeSummary(row, result) {
         ? `<h2>${source}</h2><strong class="pay-amount">${rub(payment.actual)}</strong>`
         : `<h2>Выплата пока неизвестна</h2><p>${reportLink} с оплатой за часы и премией.</p>`}</div>
       ${parts.length ? `<dl>${parts.join('')}</dl>` : ''}
+      ${gap ? `<p data-payroll-bonus-gap>Премия по формуле ${rub(row.computed.bonus)}. Разница 1С с расчётом ${delta(gap)}.</p>` : ''}
       ${forecastSummary(row, result)}
     </section>
     ${plans(row)}
