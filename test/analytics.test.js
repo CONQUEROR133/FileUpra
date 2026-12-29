@@ -68,6 +68,19 @@ describe('Сводная аналитика магазина', () => {
     expect(read(data).weeks.map(w => [w.start, w.end])).toEqual([[9, 15], [2, 8]])
   })
 
+  it('использует новый сверенный отчёт с целыми итогами и сохраняет копейки закрытых дней', () => {
+    const previous = report(10, [daily(10)])
+    const closed = [...daily(14), receipt(15, facts(99.87, 0, 0.65))]
+    const latest = report(16, [[...closed, receipt(16, facts(77))]], {hour:18})
+    latest.totals = metrics(closed)
+    for (const value of Object.values(latest.totals)) value.fact = Math.round(value.fact)
+    expect(read(latest, previous)).toMatchObject({
+      state:'ready', date:latest.date, month:{end:15, count:15, turnover:1500.52},
+    })
+    latest.totals.serviceWork.fact = 0
+    expect(read(latest, previous).date).toBe(previous.date)
+  })
+
   it('не заменяет отсутствующие чеки и неверные даты нулевой аналитикой', () => {
     const bad = report(3, [[receipt(4, facts(400))]])
     expect(read(bad).state).toBe('incomplete')

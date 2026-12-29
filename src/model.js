@@ -220,6 +220,17 @@ export function receiptDate(label) {
 
 const amountsByKey = get => Object.fromEntries(fields.map(k=>[k,get(k)]))
 const sameFacts = (metrics, sums) => fields.every(k=>Math.abs((metrics[k]?.fact??0)-sums[k])<.005)
+const toKopecks = value => Math.round(value * 100)
+
+// 1C can display each store total in whole rubles while keeping kopecks in
+// receipts and employee rows. Round each column independently, once, at the
+// end of the period. A missing or fractional store value cannot match here.
+function matchesWholeRubles(totals, sums) {
+  return fields.every(key => {
+    const cents = toKopecks(sums[key])
+    return Number.isSafeInteger(cents) && totals[key]?.fact === Math.sign(cents) * Math.round(Math.abs(cents) / 100)
+  })
+}
 
 // Keep the uploaded payload intact. Some 1C exports close the store total at
 // midnight but already include today's receipts in every seller's figures.
@@ -228,7 +239,7 @@ export function reconcileReport(report) {
   const quality=receiptQuality(report)
   const original={...report,quality}
   if (!validDate(date) || !Number.isFinite(totals?.turnover?.fact) ||
-      !(quality.state==='ready' || quality.mismatches?.includes('turnover'))) return original
+      !(quality.state==='ready' || quality.mismatches?.length)) return original
 
   const days=Array.from({length:Number(date.slice(-2))},()=>amountsByKey(()=>0))
   const all=amountsByKey(()=>0)
@@ -249,14 +260,21 @@ export function reconcileReport(report) {
     if(!sameFacts(person.metrics,individual)) return original
   }
   if(quality.state==='ready') return {...original,salesDays:days}
+  if(!fields.every(k=>totals[k])) return original
   const current=days.at(-1)
-  if(!current.turnover || !sameFacts(totals,amountsByKey(k=>all[k]-current[k])) ||
-      !fields.every(k=>totals[k])) return original
-  const adjusted={...report,totals:amountsByKey(k=>({...totals[k],fact:Math.round(all[k]*100)/100}))}
+  const daySales=toKopecks(current.turnover)/100
+  const opening=amountsByKey(k=>all[k]-current[k])
+  const exactOpening=daySales!==0 && sameFacts(totals,opening)
+  const roundedOpening=daySales!==0 && matchesWholeRubles(totals,opening)
+  const roundedFull=matchesWholeRubles(totals,all)
+  // Require a single matching cutoff for the entire row, never a mix of days.
+  if(!exactOpening && roundedOpening===roundedFull) return original
+  const adjusted={...report,totals:amountsByKey(k=>({...totals[k],fact:toKopecks(all[k])/100}))}
   const verified=receiptQuality(adjusted)
   if(verified.state!=='ready') return original
   return {...adjusted,salesDays:days,quality:{...verified,reported:totals.turnover.fact,
-    daySales:current.turnover,turnover:adjusted.totals.turnover.fact}}
+    turnover:adjusted.totals.turnover.fact,...(!exactOpening && {rounded:true}),
+    ...((exactOpening || roundedOpening) && {daySales})}}
 }
 
 export function parseShift(value) {

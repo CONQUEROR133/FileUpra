@@ -50,11 +50,29 @@ export function receiptStatus(q) {
   return 'с чеками · '+(q.state==='ready'?'сверено':q.reason==='total'?'нет итога':'проверить')
 }
 
+function reconciliationView(q) {
+  const rubles = value => number(value)+' ₽'
+  const rounding = q.rounded
+    ? 'В «Итого» 1С суммы указаны в целых рублях. После округления совпали все шесть показателей. '
+    : ''
+  if (q.daySales == null) return q.rounded
+    ? `<p class="sa-note">${rounding}Чеки сверены по каждому сотруднику.
+      Оборот в 1С — ${rubles(q.reported)}. Факт для плана по чекам — ${rubles(q.turnover)}.</p>`
+    : ''
+  const opening = q.rounded
+    ? facts('До начала смены',rubles(q.turnover-q.daySales),'В 1С · '+rubles(q.reported))
+    : facts('Итого в 1С',rubles(q.reported),'До начала смены')
+  return `<p class="sa-note">${rounding}Итог 1С включает продажи до начала отчётного дня. Чеки сверены по каждому сотруднику.</p>
+    <dl class="sa-strip">${opening}
+    ${facts('Чеки за день',rubles(q.daySales),'Учтены один раз')}
+    ${facts('Факт для плана',rubles(q.turnover),'С учётом смены')}</dl>`
+}
+
 export function qualityView(q) {
   if (!q) return ''
   if (q.mismatches?.length) {
     const names={...salesKeys,base:'Основной товар',serviceWork:'Услуги',insurance:'Страховки'}
-    return `<p class="sa-note sa-alert">Чеки расходятся с итогами 1С. Проверьте полноту выгрузки.</p>
+    return `<p class="sa-note sa-alert">Чеки расходятся с итогами 1С. Проверьте даты чеков, суммы по сотрудникам и строку «Итого».</p>
       ${q.mismatches.includes('turnover')?`<dl class="sa-strip">
         ${facts('Оборот по чекам',number(q.turnover)+' ₽','Строк чеков · '+q.lines)}
         ${facts('Итого в 1С',number(q.reported)+' ₽','Факт для расчёта плана')}
@@ -70,10 +88,7 @@ export function qualityView(q) {
   const row=(name,n)=>`<div class="sa-line"><dt>${name}</dt><dd>${n} из ${q.core}</dd>
     <dd><span aria-hidden="true" class="sa-track"><i style="width:${n/q.core*100}%"></i></span>${pct(n/q.core*100)}</dd></div>`
   return `<div class="sa-quality">
-    ${q.daySales!=null?`<p class="sa-note">В «Итого» 1С учтены продажи до начала отчётного дня. Чеки сверены по каждому сотруднику.</p>
-    <dl class="sa-strip">${facts('Итого в 1С',money(q.reported),'До начала смены')}
-    ${facts('Чеки за день',money(q.daySales),'Учтены один раз')}
-    ${facts('Факт для плана',money(q.turnover),'С учётом смены')}</dl>`:''}
+    ${reconciliationView(q)}
     ${q.empty?`<p class="sa-note">Пропущено строк без сумм · ${q.empty}.</p>`:''}
     <dl class="sa-strip">${facts('Средний чек',q.sales?number(q.average)+' ₽':'—','По всем покупкам')}
     ${facts('Чеки продаж',q.sales,'Все покупки')}${facts('С основным товаром',q.core,'База для расчёта долей')}</dl>

@@ -11,7 +11,9 @@ const namedRows = list =>
 function validQuality(quality) {
   if (quality == null) return true
   if (!record(quality)) return false
-  const { mismatches, turnover, reported, sales, average } = quality
+  const { mismatches, turnover, reported, sales, average, rounded, daySales } = quality
+  if (daySales != null && !Number.isFinite(daySales)) return false
+  if ((rounded || daySales != null) && !(Number.isFinite(turnover) && Number.isFinite(reported))) return false
   if (mismatches != null) {
     if (!Array.isArray(mismatches)) return false
     if (mismatches.includes('turnover') && !(Number.isFinite(turnover) && Number.isFinite(reported))) return false
