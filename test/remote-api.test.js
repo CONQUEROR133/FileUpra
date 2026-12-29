@@ -110,6 +110,17 @@ async function verifyAccess(t, publicDemo, shared = false) {
   })
   const version = await fetch(`${base}/api/report?date=${date}`, { headers })
   assert.equal((await version.json()).revision, 1)
+  if (shared) {
+    const invalid = Object.assign(row.slice(0, 23), { 21:'800', 22:'ошибка' })
+    const rejected = await fetch(`${base}/api/report`, {
+      method:'PUT', headers:contentHeaders,
+      body:JSON.stringify({ date, text:invalid.join('\t'), revision:1 }),
+    })
+    assert.equal(rejected.status, 400)
+    assert.match((await rejected.json()).error, /Строка 1, столбец 23\./)
+    const afterRejection = await fetch(`${base}/api/report?date=${date}`, { headers })
+    assert.equal((await afterRejection.json()).revision, 1)
+  }
   assert.equal((await save(0)).status, 409)
   const concurrent = await Promise.all([save(1), save(1)])
   assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409])
