@@ -39,7 +39,14 @@ export function forecastSummary(data, key) {
   if (start === day) rest[0] *= 1-fraction
   const closed = !rest.some(w=>w>0)
   const imported = key === 'turnover' ? s.projected : s.workbook?.projections?.[key]?.projected
-  const source = closed ? fact : imported ?? (finite(s.share) && s.share > 0 ? metric.fact/s.share : null)
+  // A rolling workbook target can overshoot the monthly plan. If that drives
+  // the projection below posted sales, use calendar pace at the receipt cutoff.
+  const belowFact = !closed && Boolean(s.workbook) && finite(imported) && imported < metric.fact
+  const share = belowFact
+    ? weights.slice(0, day).reduce((sum, weight) => sum + weight, 0) / weights.reduce((sum, weight) => sum + weight, 0)
+    : s.share
+  const fallback = finite(share) && share > 0 ? metric.fact / share : null
+  const source = closed ? fact : (belowFact ? fallback ?? fact : imported ?? fallback)
   const base = finite(source) ? Math.max(fact, Math.round(source)) : null
   const gap = base == null ? null : base-plan
   const goalPace = base != null && base > fact && plan > base
@@ -55,6 +62,6 @@ export function forecastSummary(data, key) {
     done:metric.fact*100/metric.plan, rate:base===null ? null : base*100/plan,
     planToDate, deviation:planToDate==null ? null : Math.round(metric.fact-planToDate),
     includesReceipts:key==='turnover' && data.quality?.daySales!=null,
-    weighted:Boolean(s.weights), workbook: imported != null && Boolean(s.workbook),
+    weighted:Boolean(s.weights), workbook: imported != null && Boolean(s.workbook) && !belowFact,
   }
 }

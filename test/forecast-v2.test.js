@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { buildForecast, forecastCsv } from '../src/forecast-model.js'
 import { progressSummary } from '../src/model.js'
+import { overview } from '../src/overview.js'
 
 function example() {
   return {
@@ -99,6 +100,36 @@ test('Reconciled category totals supersede partial readings and keep genuine zer
   const m=buildForecast(data,'accessories')
   expect(m.points.map(p=>p.dailyActual)).toEqual([0,40,null,null])
   expect(m).toMatchObject({planToDate:45,deviation:-5,base:98})
+})
+
+test('Прогноз сервисов ниже факта заменяется оценкой по весам к дате чеков', () => {
+  const reportDate = '2026-12-29'
+  const totals = {
+    turnover:{ fact:50000, plan:52000 },
+    accessories:{ fact:3400, plan:4200 },
+    services:{ fact:6600, plan:11000 },
+  }
+  const summary = progressSummary({ date:reportDate, totals, employees:[] }, reportDate, null, 1)
+  summary.workbook = {
+    day:29, trend:[], projections:{
+      accessories:{ projected:4250 }, services:{ projected:5550 },
+    },
+  }
+  summary.projected = 56000
+  const data = { date:'2026-12-30', reportDate, totals, summary }
+  const model = buildForecast(data, 'services')
+  expect(model).toMatchObject({ fact:6600, base:7470, projected:7470, gap:-3530, workbook:false })
+  expect(model.future.map(({ day, sales }) => [day, sales])).toEqual([[30,414],[31,456]])
+  expect(buildForecast(data, 'services', 20).projected).toBe(7644)
+  expect(overview(data)).toMatch(/67,9%[\s\S]*3\s530/)
+  expect(buildForecast(data, 'turnover').base).toBe(56000)
+  expect(buildForecast(data, 'accessories').base).toBe(4250)
+
+  const laterReport = { ...data, reportDate:'2026-12-30', summary:{ ...summary, fraction:.5, share:.91 } }
+  expect(buildForecast(laterReport, 'services')).toMatchObject({ day:29, base:7470 })
+
+  const closed = { ...data, reportDate:'2026-12-31', summary:{ ...summary, workbook:{ ...summary.workbook, day:31 } } }
+  expect(buildForecast(closed, 'services')).toMatchObject({ closed:true, projected:6600, future:[] })
 })
 
 test('No forecast before the first reading, no false zeroes, no invalid weights',()=>{
