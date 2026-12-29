@@ -24,15 +24,47 @@ function requiredElement(selector) {
 const logout = requiredControl('[data-logout]', HTMLButtonElement)
 requiredElement('[data-client-release]').textContent = __FILEUPRA_CLIENT_RELEASE__
 const apiRelease = requiredElement('[data-api-release]')
+const startup = requiredElement('[data-startup]')
 
-function clearSession() {
-  if (localStorage.getItem(tokenKey) === token) localStorage.removeItem(tokenKey)
+/** @param {string} message @param {string} label @param {() => void} retry */
+function storageError(message, label, retry) {
+  startup.dataset.storageError = ''
+  startup.hidden = false
+  requiredElement('[data-startup] p').textContent = message
+  const link = requiredElement('[data-startup] a')
+  link.textContent = label
+  link.onclick = event => {
+    event.preventDefault()
+    retry()
+  }
+  link.focus()
+}
+
+/** @param {string|null} [previous] */
+function clearSession(previous = token) {
+  if (!previous) return
   token = null
+  try {
+    // A retry must not remove a newer session created in another tab.
+    if (localStorage.getItem(tokenKey) === previous) localStorage.removeItem(tokenKey)
+  } catch {
+    // Reloading could re-open the old session if the server was offline.
+    document.body.replaceChildren(startup)
+    document.title = 'УПРА'
+    storageError('Не удалось удалить данные входа. Разрешите сайту сохранять данные в браузере и повторите выход.',
+      'Повторить выход на устройстве', () => clearSession(previous))
+    return
+  }
   location.reload()
 }
 
 window.addEventListener('storage', event => {
-  if ((event.key === tokenKey || event.key === null) && localStorage.getItem(tokenKey) !== token) location.reload()
+  if (startup.hasAttribute('data-storage-error') || (event.key !== tokenKey && event.key !== null)) return
+  try {
+    if (localStorage.getItem(tokenKey) !== token) location.reload()
+  } catch {
+    if (token) clearSession()
+  }
 })
 
 /** @param {string} path @param {{method?: string, data?: unknown, signal?: AbortSignal}} [options] */
@@ -184,7 +216,6 @@ loginForm.addEventListener('submit', async event => {
   }
 })
 function start() {
-  const startup = requiredElement('[data-startup]')
   try {
     token = localStorage.getItem(tokenKey)
     if (!token) {
@@ -194,12 +225,8 @@ function start() {
       localStorage.removeItem(probe)
     }
   } catch {
-    startup.dataset.storageError = ''
-    requiredElement('[data-startup] p').textContent = 'Для входа разрешите сайту сохранять данные в браузере или освободите место. Затем обновите страницу.'
-    requiredElement('[data-startup] a').onclick = event => {
-      event.preventDefault()
-      location.reload()
-    }
+    storageError('Для входа разрешите сайту сохранять данные в браузере или освободите место. Затем обновите страницу.',
+      'Обновить страницу', () => location.reload())
     return
   }
   security(api, clearSession, enter)
