@@ -239,7 +239,24 @@ export function startWorkspace(api, signedIn) {
     if (fromForecast) history.replaceState(null, '', '#goals')
     const active = sections.find(section => section.id === hash) ?? goals
     const selected = active.id
+    const switching = active.hidden || fromForecast
     for (const section of sections) section.hidden = section.id !== selected
+    const focusSection = () => {
+      if (!active.hidden && !document.querySelector('dialog[open]')) {
+        sectionHeading(active).focus({ preventScroll: true })
+      }
+    }
+    if (switching) {
+      // A hidden modal still blocks input. Keep login and editable image review independent.
+      for (const dialog of document.querySelectorAll('.workspace-section dialog[open], dialog.preferences[open]')) {
+        if (!(dialog instanceof HTMLDialogElement)) continue
+        // WebKit can keep the document inert until the close event. Respect an intervening Tab.
+        dialog.addEventListener('close', () => {
+          if (document.activeElement === document.body) focusSection()
+        }, { once: true })
+        dialog.close('cancel')
+      }
+    }
     const heading = sectionHeading(active)
     document.title = 'УПРА · ' + heading.textContent
     links.forEach(link => {
@@ -250,10 +267,6 @@ export function startWorkspace(api, signedIn) {
     if (!signedIn()) return
     if (selected === 'schedule') void refreshRoster()
     if (selected === 'goals') void refreshGoals(false, fromForecast)
-    else {
-      const forecast = goals.querySelector('[data-forecast-dialog][open]')
-      if (forecast instanceof HTMLDialogElement) forecast.close()
-    }
     if (selected === 'game') void refreshGame()
     if (selected === 'growth') void refreshGrowth()
     if (selected === 'analytics') void openAnalytics()
@@ -261,9 +274,7 @@ export function startWorkspace(api, signedIn) {
     if (selected === 'report') openReport()
     window.scrollTo(0, 0)
     // The shell is unhidden immediately after startWorkspace returns on sign-in.
-    queueMicrotask(() => {
-      if (!active.hidden && !document.querySelector('dialog[open]')) heading.focus({ preventScroll: true })
-    })
+    queueMicrotask(focusSection)
   }
 
   /** @type {(() => Promise<void>) | undefined} */
